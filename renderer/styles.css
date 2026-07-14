@@ -101,6 +101,7 @@ body {
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  box-shadow: inset 0 0 0 1px var(--line-strong); /* 无边框窗口的细描边，定义窗口边缘 */
 }
 button { font-family: inherit; cursor: pointer; border: none; background: none; color: inherit; }
 input, textarea, select { font-family: inherit; font-size: 14px; }
@@ -117,7 +118,7 @@ input, textarea, select { font-family: inherit; font-size: 14px; }
   background: var(--accent); border-width: 3px; background-clip: padding-box;
 }
 
-/* ===== 标题栏（毛玻璃） ===== */
+/* ===== 自定义标题栏（无边框窗口，可拖拽） ===== */
 .titlebar {
   height: 56px;
   display: flex;
@@ -128,6 +129,11 @@ input, textarea, select { font-family: inherit; font-size: 14px; }
   border-bottom: 1px solid var(--line);
   box-shadow: 0 1px 0 var(--line);
   user-select: none;
+  -webkit-app-region: drag; /* 整个标题栏可拖拽移动窗口 */
+}
+/* 交互元素退出拖拽区域，避免点击/拖拽冲突 */
+.nav-tabs, .theme-switch, .season-switch, .ctrl-label, .title-actions, .win-ctl {
+  -webkit-app-region: no-drag;
 }
 .title-left { display: flex; align-items: center; gap: 11px; }
 .logo {
@@ -154,6 +160,17 @@ input, textarea, select { font-family: inherit; font-size: 14px; }
 }
 
 .title-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+
+/* ===== 无边框窗口控制按钮（右侧 min / max / close） ===== */
+.win-ctl { display: flex; align-items: center; gap: 2px; margin-left: 4px; }
+.win-btn {
+  width: 38px; height: 38px; display: flex; align-items: center; justify-content: center;
+  border-radius: 9px; color: var(--muted); background: transparent;
+  transition: background .15s var(--ease), color .15s var(--ease);
+}
+.win-btn .ico { width: 16px; height: 16px; }
+.win-btn:hover { background: var(--surface-2); color: var(--ink); }
+.win-close:hover { background: #E5484D; color: #fff; }
 .btn-primary {
   background: var(--accent); color: #fff; padding: 9px 18px; border-radius: 11px;
   font-size: 13px; font-weight: 600; letter-spacing: .2px;
@@ -343,36 +360,39 @@ input, textarea, select { font-family: inherit; font-size: 14px; }
 .empty-state p { margin-bottom: 18px; }
 
 /* ===== 预览抽屉 ===== */
-.scrim { position: fixed; inset: 0; background: rgba(17,24,39,.34); z-index: 20; animation: fade .2s var(--ease); }
+.scrim { position: fixed; inset: 0; background: rgba(17,24,39,.40); z-index: 20; animation: fade .2s var(--ease); }
 .drawer {
-  position: fixed; top: 0; right: 0; bottom: 0; width: 440px; max-width: 92vw; background: var(--surface);
-  border-left: 1px solid var(--line); z-index: 21; display: flex; flex-direction: column;
-  box-shadow: var(--sh-drawer); animation: slideIn .3s var(--ease);
+  position: fixed; top: 0; right: 0; bottom: 0; width: 460px; max-width: 94vw; background: var(--surface);
+  border-left: 1px solid var(--line-strong); z-index: 21; display: flex; flex-direction: column;
+  box-shadow: -1px 0 0 rgba(17,24,39,.04), -30px 0 60px rgba(17,24,39,.22), -10px 0 22px rgba(17,24,39,.10);
+  animation: slideIn .3s var(--ease);
   overflow-y: auto; overflow-x: hidden;
 }
 @keyframes slideIn { from { transform: translateX(100%); } to { transform: none; } }
-.drawer-head { position: sticky; top: 0; z-index: 2; background: var(--surface); display: flex; align-items: center; justify-content: space-between; padding: 18px 20px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
+.drawer-head { position: sticky; top: 0; z-index: 2; background: var(--surface); display: flex; align-items: center; justify-content: space-between; padding: 18px 22px; border-bottom: 1px solid var(--line-strong); flex-shrink: 0; }
 .drawer-title { font-size: 15px; font-weight: 700; letter-spacing: -.1px; }
 .icon-btn { width: 32px; height: 32px; border-radius: 9px; color: var(--muted); font-size: 14px; transition: background .15s var(--ease), color .15s var(--ease); }
 .icon-btn:hover { background: var(--surface-2); color: var(--ink); }
-.drawer > :last-child { margin-bottom: 20px; }
-.drawer-stage { padding: 18px; display: flex; align-items: center; justify-content: center; background: var(--surface-2); min-height: 220px; max-height: 320px; }
+.drawer > :last-child { margin-bottom: 24px; }
+.drawer-stage { padding: 20px; display: flex; align-items: center; justify-content: center; background: var(--surface-2); min-height: 240px; max-height: 340px; }
 .drawer-stage img, .drawer-stage video { max-width: 100%; max-height: 300px; border-radius: 12px; box-shadow: var(--sh-2); }
 .drawer-stage .doc-preview { text-align: center; color: var(--muted); }
 .drawer-stage .doc-preview .big { font-size: 54px; margin-bottom: 8px; filter: drop-shadow(0 6px 14px rgba(17,24,39,.12)); }
 .drawer-stage audio { width: 100%; }
-.drawer-info { padding: 16px 20px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
-.info-row { display: flex; font-size: 13px; }
-.info-row .k { color: var(--muted); width: 64px; flex-shrink: 0; }
+.drawer-info { padding: 18px 22px; border-top: 1px solid var(--line-strong); display: flex; flex-direction: column; gap: 11px; }
+.info-row { display: flex; column-gap: 12px; font-size: 13px; line-height: 1.5; }
+.info-row .k { color: var(--muted); width: 68px; flex-shrink: 0; }
 .info-row .v { color: var(--ink); word-break: break-all; }
 .info-row .v.path { font-family: ui-monospace, "Cascadia Code", monospace; font-size: 12px; }
-.drawer-actions { padding: 0 20px 14px; display: flex; flex-direction: column; gap: 8px; }
+.drawer-actions { padding: 0 22px 16px; display: flex; flex-direction: column; gap: 9px; }
 .btn-line { padding: 10px; border-radius: 11px; border: 1px solid var(--line-strong); color: var(--ink); font-size: 13px; font-weight: 500; transition: background .15s var(--ease), border-color .15s var(--ease); }
 .btn-line:hover { background: var(--surface-2); border-color: var(--accent); }
 .btn-danger { padding: 10px; border-radius: 11px; border: 1px solid #E5484D; color: #E5484D; font-size: 13px; font-weight: 500; background: transparent; transition: all .15s var(--ease); }
 .btn-danger:hover { background: #E5484D; color: #fff; box-shadow: 0 3px 10px rgba(229,72,77,.3); }
 .block { width: 100%; }
-.drawer-tags, .drawer-note { padding: 0 20px 14px; }
+.drawer > button.block { margin: 14px 22px 0; width: auto; }
+.drawer > button.block:last-child { margin-bottom: 22px; }
+.drawer-tags, .drawer-note { padding: 0 22px 14px; }
 .drawer-tags label, .drawer-note label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; font-weight: 500; }
 .drawer-tags input, .drawer-note textarea {
   width: 100%; border: 1px solid var(--line-strong); border-radius: 11px; padding: 10px 13px; outline: none;
@@ -518,16 +538,16 @@ input, textarea, select { font-family: inherit; font-size: 14px; }
 .mini-tag.proj { color: var(--accent); background: var(--accent-soft); border-color: transparent; font-weight: 500; }
 
 /* ===== 抽屉：用途/项目/备注 字段 ===== */
-.drawer-field { margin-top: 14px; }
-.drawer-field > label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; font-weight: 500; }
+.drawer-field { margin-top: 16px; padding: 0 22px; }
+.drawer-field > label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 7px; font-weight: 500; }
 .drawer-field input, .drawer-field select {
   width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--line-strong);
   border-radius: 11px; font-size: 13px; font-family: var(--font); color: var(--ink); background: var(--surface-2);
   transition: border-color .18s var(--ease), box-shadow .18s var(--ease), background .18s var(--ease);
 }
 .drawer-field input:focus, .drawer-field select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); background: #fff; }
-.drawer-note { margin-top: 14px; }
-.drawer-note > label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; font-weight: 500; }
+.drawer-note { margin-top: 16px; padding: 0 22px; }
+.drawer-note > label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 7px; font-weight: 500; }
 .drawer-note textarea {
   width: 100%; box-sizing: border-box; min-height: 64px; resize: vertical; padding: 10px 12px;
   border: 1px solid var(--line-strong); border-radius: 11px; font-size: 13px; font-family: var(--font); color: var(--ink); background: var(--surface-2);

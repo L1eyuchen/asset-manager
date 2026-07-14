@@ -171,7 +171,7 @@ function createWindow() {
     height: 760,
     minWidth: 920,
     minHeight: 600,
-    frame: true,
+    frame: false, // 去掉原生 Windows 窗口边框，使用自定义标题栏
     autoHideMenuBar: true,
     backgroundColor: '#F6F5F2',
     title: '资产管家',
@@ -182,6 +182,9 @@ function createWindow() {
       webSecurity: true,
     },
   });
+  // 窗口最大化/还原时通知渲染层，用于切换按钮图标与去掉圆角
+  mainWindow.on('maximize', () => mainWindow.webContents.send('win:maximized-change', true));
+  mainWindow.on('unmaximize', () => mainWindow.webContents.send('win:maximized-change', false));
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
 
@@ -249,6 +252,16 @@ function registerIpc() {
   ipcMain.handle('file:locate', (e, p) => { try { shell.showItemInFolder(p); return true; } catch (e) { return false; } });
   ipcMain.handle('file:open', (e, p) => { try { shell.openPath(p); return true; } catch (e) { return false; } });
   ipcMain.handle('copy-path', (e, p) => { try { clipboard.writeText(p || ''); return true; } catch (e) { return false; } });
+
+  // ---------- 自定义窗口控制（无边框窗口） ----------
+  ipcMain.on('win:minimize', () => { if (mainWindow) mainWindow.minimize(); });
+  ipcMain.on('win:toggle-maximize', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    else mainWindow.maximize();
+  });
+  ipcMain.on('win:close', () => { if (mainWindow) mainWindow.close(); });
+  ipcMain.handle('win:is-maximized', () => (mainWindow ? mainWindow.isMaximized() : false));
 }
 
 // ---------- 启动 ----------

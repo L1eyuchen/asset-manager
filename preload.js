@@ -16,4 +16,12 @@ contextBridge.exposeInMainWorld('api', {
   locate: (p) => ipcRenderer.invoke('file:locate', p),
   open: (p) => ipcRenderer.invoke('file:open', p),
   copyPath: (p) => ipcRenderer.invoke('copy-path', p),
+  // 自定义窗口控制（无边框窗口）
+  win: {
+    minimize: () => ipcRenderer.send('win:minimize'),
+    toggleMaximize: () => ipcRenderer.send('win:toggle-maximize'),
+    close: () => ipcRenderer.send('win:close'),
+    isMaximized: () => ipcRenderer.invoke('win:is-maximized'),
+    onMaximizedChange: (cb) => ipcRenderer.on('win:maximized-change', (_e, v) => cb(v)),
+  },
 });

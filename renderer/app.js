@@ -66,6 +66,7 @@ createApp({
         { key: 'autumn', label: '秋' },
         { key: 'winter', label: '冬' },
       ],
+      winMaximized: false, // 无边框窗口是否处于最大化
     };
   },
 
@@ -216,6 +217,15 @@ createApp({
       try { localStorage.setItem('asset-season', s); } catch (e) {}
       this.applySeason(s);
     },
+
+    // ---------- 无边框窗口控制 ----------
+    onMaximizedChange(v) {
+      this.winMaximized = !!v;
+      document.documentElement.setAttribute('data-maximized', this.winMaximized ? 'true' : 'false');
+    },
+    winMinimize() { if (svc.win) svc.win.minimize(); },
+    winToggleMax() { if (svc.win) svc.win.toggleMaximize(); },
+    winClose() { if (svc.win) svc.win.close(); },
 
     // ---------- 视图 ----------
     switchView(v) { this.view = v; },
@@ -437,6 +447,14 @@ createApp({
     if (!['classic', 'spring', 'summer', 'autumn', 'winter'].includes(savedSeason)) savedSeason = 'classic';
     this.season = savedSeason;
     this.applySeason(savedSeason);
+    // 无边框窗口：初始化最大化状态并监听变化（浏览器预览下 svc.win 为无操作桩）
+    if (svc.win) {
+      try {
+        const m = await svc.win.isMaximized();
+        this.onMaximizedChange(m);
+        svc.win.onMaximizedChange((v) => this.onMaximizedChange(v));
+      } catch (e) {}
+    }
     window.addEventListener('keydown', (e) => this.onKey(e));
     window.addEventListener('error', (e) => this.showFatal(e.message || e.error));
     window.addEventListener('unhandledrejection', (e) => this.showFatal((e.reason && e.reason.message) || e.reason));

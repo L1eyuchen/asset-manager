@@ -54,6 +54,14 @@
       return null;
     },
     mediaUrl(a) { return `assetmedia://${a.id}`; },
+    // 自定义窗口控制（无边框窗口），守卫缺失的 api.win
+    win: {
+      minimize: () => { if (window.api && window.api.win) window.api.win.minimize(); },
+      toggleMaximize: () => { if (window.api && window.api.win) window.api.win.toggleMaximize(); },
+      close: () => { if (window.api && window.api.win) window.api.win.close(); },
+      isMaximized: async () => { if (window.api && window.api.win) return await window.api.win.isMaximized(); return false; },
+      onMaximizedChange: (cb) => { if (window.api && window.api.win) window.api.win.onMaximizedChange(cb); },
+    },
   };
 
   // ============================================================
@@ -138,6 +146,12 @@
     async copyPath(p) { try { await navigator.clipboard.writeText(p || ''); return true; } catch (e) { return false; } },
     thumbUrl(a) { return a.thumb || null; },
     mediaUrl(a) { return a.thumb || null; },
+    // 浏览器预览：窗口控制无实际操作
+    win: {
+      minimize() {}, toggleMaximize() {}, close() {},
+      isMaximized() { return Promise.resolve(false); },
+      onMaximizedChange() {},
+    },
   };
 
   // ---------- 对外导出 ----------
