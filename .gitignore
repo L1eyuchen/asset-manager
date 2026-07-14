@@ -3,6 +3,9 @@ node_modules/
 dist/
 *.log
 
+# D 盘本地 npm 缓存（由 .npmrc 重定向，非源码）
+.npm-cache/
+
 # 运行时数据（资产库 JSON、缩略图缓存、本机配置）
 /userData/
 
