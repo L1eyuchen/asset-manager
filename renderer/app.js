@@ -67,6 +67,26 @@ createApp({
         { key: 'winter', label: '冬' },
       ],
       winMaximized: false, // 无边框窗口是否处于最大化
+      // —— 批量操作 ——
+      selectedIds: [],      // 当前勾选的资产 id 列表
+      batchTagText: '',     // 批量加标签输入框
+      batchProjectSel: '',  // 批量加入项目下拉
+      // —— 重复检测 ——
+      dupOpen: false,       // 是否展开重复面板
+      dupGroups: [],        // 重复分组结果
+      // —— 库备份菜单 ——
+      libMenuOpen: false,
+      // —— 通用确认弹窗（替代原生 confirm） ——
+      confirmOpen: false, confirmTitle: '', confirmMsg: '', confirmOkText: '确定', confirmCancelText: '取消', confirmDanger: false, _confirmCb: null,
+      // —— 项目（含用途标签） ——
+      projectsMeta: [],
+      projModalOpen: false, projModalMode: 'create', projForm: { name: '', purposesText: '', origName: '' },
+      projPurposeSel: [],
+      projPending: null, // 创建项目后需回写的对象：{type:'asset',id} 或 {type:'batch'}
+      // —— 标签云 / 建议 ——
+      tagSel: [],
+      batchProjOpen: false,
+      batchTagSuggestOpen: false,
     };
   },
 
@@ -104,31 +124,43 @@ createApp({
     },
 
     // 项目维度（工作台聚合）：按 project 分组，未归类的单列
+    // 以 projectsMeta（含用途标签）为基准，保证“刚创建、尚无资产”的项目也出现
     projects() {
+      const meta = this.projectsMeta || [];
+      const metaMap = {};
+      meta.forEach((m) => { metaMap[m.name] = m; });
       const map = {};
       this.assets.forEach((a) => {
         const key = (a.project && a.project.trim()) ? a.project.trim() : '未归类';
-        if (!map[key]) map[key] = { name: key, items: [] };
+        if (!map[key]) map[key] = { name: key, items: [], purposes: (metaMap[key] && metaMap[key].purposes) || [] };
         map[key].items.push(a);
       });
-      return Object.values(map)
-        .sort((x, y) => {
-          if (x.name === '未归类') return 1;
-          if (y.name === '未归类') return -1;
-          return y.items.length - x.items.length;
-        })
-        .map((p) => {
-          const items = p.items.slice().sort((a, b) => b.addedAt - a.addedAt);
-          const cats = {};
-          p.items.forEach((a) => { cats[a.category] = (cats[a.category] || 0) + 1; });
-          return {
-            name: p.name,
-            count: p.items.length,
-            recent: items.slice(0, 4),
-            breakdown: Object.keys(cats).map((c) => ({ cat: c, n: cats[c], hex: (CAT[c] || CAT.other).hex })),
-            lost: p.items.filter((a) => a.lost).length,
-          };
-        });
+      // 纳入“刚创建、尚无资产”的项目
+      meta.forEach((m) => { if (!map[m.name]) map[m.name] = { name: m.name, items: [], purposes: m.purposes || [] }; });
+      let arr = Object.values(map);
+      if (this.projPurposeSel.length) {
+        arr = arr.filter((p) => (p.purposes || []).some((pp) => this.projPurposeSel.includes(pp)));
+      }
+      arr.sort((x, y) => {
+        if (x.name === '未归类') return 1;
+        if (y.name === '未归类') return -1;
+        const mx = !!metaMap[x.name], my = !!metaMap[y.name];
+        if (mx !== my) return mx ? -1 : 1; // 显式创建的项目靠前
+        return y.items.length - x.items.length;
+      });
+      return arr.map((p) => {
+        const items = p.items.slice().sort((a, b) => b.addedAt - a.addedAt);
+        const cats = {};
+        p.items.forEach((a) => { cats[a.category] = (cats[a.category] || 0) + 1; });
+        return {
+          name: p.name,
+          count: p.items.length,
+          purposes: p.purposes || [],
+          recent: items.slice(0, 4),
+          breakdown: Object.keys(cats).map((c) => ({ cat: c, n: cats[c], hex: (CAT[c] || CAT.other).hex })),
+          lost: p.items.filter((a) => a.lost).length,
+        };
+      });
     },
 
     // 用途筛选 chips（默认项 + 数据中实际出现的自定义项）
@@ -137,11 +169,29 @@ createApp({
       this.assets.forEach((a) => (a.purposes || []).forEach((p) => set.add(p)));
       return [...set];
     },
-    // 项目中已存在的项目名（抽屉下拉用）
+    // 项目中已存在的项目名（抽屉下拉 / 批量下拉用），并入 projectsMeta 中的项目
     allProjects() {
       const set = new Set();
       this.assets.forEach((a) => { if (a.project && a.project.trim()) set.add(a.project.trim()); });
+      (this.projectsMeta || []).forEach((m) => set.add(m.name));
       return [...set];
+    },
+    // 所有已用的资产标签（含计数），用于“标签云”
+    allAssetTags() {
+      const m = new Map();
+      this.assets.forEach((a) => (a.tags || []).forEach((t) => m.set(t, (m.get(t) || 0) + 1)));
+      return [...m.entries()].map(([tag, count]) => ({ tag, count })).sort((x, y) => y.count - x.count);
+    },
+    // 项目用途标签的可选项（默认值 ∪ 已有项目用途）
+    projPurposeOptions() {
+      const s = new Set(PURPOSE_DEFAULTS);
+      (this.projectsMeta || []).forEach((m) => (m.purposes || []).forEach((p) => s.add(p)));
+      return [...s];
+    },
+    // 抽屉内“标签”输入的推荐（排除当前已用的）
+    assetTagSuggestions() {
+      const cur = this.current ? (this.current.tags || []) : [];
+      return this.allAssetTags.filter((x) => !cur.includes(x.tag)).slice(0, 12);
     },
 
     recent() {
@@ -158,6 +208,9 @@ createApp({
       }
       if (this.purposeSel.length) {
         list = list.filter((a) => (a.purposes || []).some((p) => this.purposeSel.includes(p)));
+      }
+      if (this.tagSel.length) {
+        list = list.filter((a) => (a.tags || []).some((t) => this.tagSel.includes(t)));
       }
       if (this.query) {
         const q = this.query.toLowerCase();
@@ -184,6 +237,7 @@ createApp({
       if (this.filter !== 'all') parts.push(CAT[this.filter].label);
       if (this.projectSel) parts.push('项目·' + this.projectSel);
       if (this.purposeSel.length) parts.push('用途·' + this.purposeSel.join('/'));
+      if (this.tagSel.length) parts.push('标签·' + this.tagSel.join('/'));
       return parts.join(' · ');
     },
   },
@@ -257,11 +311,16 @@ createApp({
     async deleteProject(name) {
       if (!name || name === '未归类') return;
       const count = this.assets.filter((a) => (a.project || '') === name).length;
-      if (!confirm(`确定删除项目「${name}」吗？\n该项目下的 ${count} 项资产将变为「未归类」（不会删除原文件）。`)) return;
-      await svc.deleteProject(name);
-      if (this.projectSel === name) this.clearProject();
-      await this.refresh();
-      this.toast(`已删除项目「${name}」，${count} 项资产转为未归类`);
+      this.openConfirm({
+        title: '删除项目', danger: true, okText: '删除',
+        msg: `确定删除项目「${name}」吗？\n该项目下的 ${count} 项资产将变为「未归类」（不会删除原文件）。`,
+        onOk: async () => {
+          await svc.deleteProject(name);
+          if (this.projectSel === name) this.clearProject();
+          await this.refresh(); await this.refreshProjects();
+          this.toast(`已删除项目「${name}」，${count} 项资产转为未归类`);
+        },
+      });
     },
 
     // ---------- 右键菜单（精简五项） ----------
@@ -328,6 +387,10 @@ createApp({
 
     async refresh() {
       this.assets = await svc.list();
+      if (this.current) {
+        const f = this.assets.find((a) => a.id === this.current.id);
+        if (f) this.current = f;
+      }
     },
 
     // ---------- 预览抽屉 ----------
@@ -366,11 +429,18 @@ createApp({
       this.toast(ok ? '路径已复制到剪贴板' : '复制失败');
     },
     async remove(a) {
-      if (!confirm('确定从资产库中移除该项？（不会删除原文件）')) return;
-      await svc.remove(a.id);
-      if (this.current && this.current.id === a.id) this.closePreview();
-      await this.refresh();
-      this.toast('已移除');
+      if (!a) return;
+      const name = a.name;
+      this.openConfirm({
+        title: '移除资产', danger: true, okText: '移除',
+        msg: `确定从资产库移除「${name}」吗？\n不会删除原文件，仅移出资产库。`,
+        onOk: async () => {
+          await svc.remove(a.id);
+          if (this.current && this.current.id === a.id) this.closePreview();
+          await this.refresh();
+          this.toast('已移除');
+        },
+      });
     },
     async saveTags(e) {
       if (!this.current) return;
@@ -390,13 +460,14 @@ createApp({
       if (!this.current) return;
       let v = e.target.value;
       if (v === '__new__') {
-        v = (window.prompt ? prompt('输入新项目名称：') : '') || '';
-        v = v.trim();
-        if (!v) return; // 取消则保持原状
+        // 走样式化“新建项目”弹窗，创建后自动回写到当前资产
+        this.projPending = { type: 'asset', id: this.current.id };
+        this.openCreateProject();
+        return;
       }
       await svc.update(this.current.id, { project: v });
       this.current.project = v;
-      await this.refresh();
+      await this.refresh(); await this.refreshProjects();
       this.toast(v ? ('已加入项目：' + v) : '已移出项目');
     },
     async saveNote(e) {
@@ -428,6 +499,213 @@ createApp({
       }
     },
 
+    // ---------- 批量操作 ----------
+    isSelected(id) { return this.selectedIds.includes(id); },
+    toggleSelect(a) {
+      const i = this.selectedIds.indexOf(a.id);
+      if (i >= 0) this.selectedIds.splice(i, 1);
+      else this.selectedIds.push(a.id);
+    },
+    clearSelection() { this.selectedIds = []; },
+    selectAllFiltered() { this.selectedIds = this.libraryList.map((a) => a.id); },
+    async applyBatchTags() {
+      const tags = this.batchTagText.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
+      if (!tags.length || !this.selectedIds.length) return;
+      await svc.batchUpdate(this.selectedIds.slice(), { tags });
+      this.batchTagText = '';
+      await this.refresh();
+      this.toast(`已为 ${this.selectedIds.length} 项添加标签`);
+    },
+    async applyBatchProject(e) {
+      // 兼容旧调用：直接以 select 当前值加入（保留以防万一）
+      let v = e && e.target ? e.target.value : this.batchProjectSel;
+      this.batchProjectSel = '';
+      if (!v || !this.selectedIds.length) return;
+      await svc.batchUpdate(this.selectedIds.slice(), { project: v });
+      await this.refresh(); await this.refreshProjects();
+      this.toast(`已将 ${this.selectedIds.length} 项加入项目：${v}`);
+    },
+    toggleBatchProj() { this.batchProjOpen = !this.batchProjOpen; this.batchTagSuggestOpen = false; },
+    async applyBatchProjectTo(name) {
+      this.batchProjOpen = false;
+      if (!name || !this.selectedIds.length) return;
+      await svc.batchUpdate(this.selectedIds.slice(), { project: name });
+      await this.refresh(); await this.refreshProjects();
+      this.toast(`已将 ${this.selectedIds.length} 项加入项目：${name}`);
+    },
+    openBatchNewProject() {
+      this.batchProjOpen = false;
+      this.projPending = { type: 'batch' };
+      this.openCreateProject();
+    },
+    async batchRemove() {
+      if (!this.selectedIds.length) return;
+      const n = this.selectedIds.length;
+      this.openConfirm({
+        title: '批量移除', danger: true, okText: '批量移除',
+        msg: `确定批量移除选中的 ${n} 项吗？\n不会删除原文件，仅移出资产库。`,
+        onOk: async () => {
+          await svc.batchRemove(this.selectedIds.slice());
+          this.clearSelection();
+          await this.refresh();
+          this.toast(`已移除 ${n} 项`);
+        },
+      });
+    },
+    async clearBatchTags() {
+      if (!this.selectedIds.length) return;
+      const n = this.selectedIds.length;
+      this.openConfirm({
+        title: '批量清除标签', danger: true, okText: '清除标签',
+        msg: `确定清除选中的 ${n} 项资产上的全部标签吗？\n此操作不可撤销（原文件不受影响）。`,
+        onOk: async () => {
+          const cleared = await svc.batchClearTags(this.selectedIds.slice());
+          await this.refresh();
+          this.toast(`已清除 ${cleared} 项资产的标签`);
+        },
+      });
+    },
+
+    // ---------- 重复检测 ----------
+    async runDup() {
+      this.view = 'library';
+      this.dupGroups = await svc.findDuplicates();
+      this.dupOpen = true;
+      if (this.dupGroups.length) this.toast(`发现 ${this.dupGroups.length} 组重复资产`);
+      else this.toast('没有发现重复资产');
+    },
+    async keepFirst(g) {
+      const rest = g.items.slice(1);
+      if (!rest.length) return;
+      this.openConfirm({
+        title: '清理重复', danger: true, okText: '保留首个并移除',
+        msg: `保留「${g.items[0].name}」，移除其余 ${rest.length} 个重复项？\n不会删除原文件。`,
+        onOk: async () => {
+          await svc.batchRemove(rest.map((x) => x.id));
+          this.dupGroups = this.dupGroups.filter((x) => x !== g);
+          await this.refresh();
+          this.toast(`已移除 ${rest.length} 个重复项`);
+        },
+      });
+    },
+
+    // ---------- 库导出 / 导入 ----------
+    async exportLib() {
+      try {
+        const res = await svc.exportLib();
+        if (res) this.toast('已导出库：' + (typeof res === 'string' ? res : '完成'));
+      } catch (e) { this.showFatal(e); }
+    },
+    async importLib() {
+      this.openConfirm({
+        title: '导入库', danger: false, okText: '导入并覆盖',
+        msg: '导入将覆盖当前资产库（原归类清空），确认继续？\n建议先导出一份备份。',
+        onOk: async () => {
+          try {
+            const res = await svc.importLib();
+            if (res == null) { this.toast('已取消导入'); return; }
+            this.clearSelection();
+            this.dupOpen = false; this.dupGroups = [];
+            await this.refresh(); await this.refreshProjects();
+            this.toast('已导入 ' + (typeof res === 'number' ? res : '?') + ' 项资产');
+          } catch (e) { this.showFatal(e); }
+        },
+      });
+    },
+
+    // ---------- 通用确认弹窗（替代原生 confirm） ----------
+    openConfirm(opts) {
+      this.confirmTitle = opts.title || '请确认';
+      this.confirmMsg = opts.msg || '';
+      this.confirmOkText = opts.okText || '确定';
+      this.confirmCancelText = opts.cancelText || '取消';
+      this.confirmDanger = !!opts.danger;
+      this._confirmCb = opts.onOk || null;
+      this.confirmOpen = true;
+    },
+    closeConfirm() { this.confirmOpen = false; this._confirmCb = null; },
+    async confirmOk() {
+      const cb = this._confirmCb;
+      this.confirmOpen = false; this._confirmCb = null;
+      if (cb) { try { await cb(); } catch (e) { this.showFatal(e); } }
+    },
+
+    // ---------- 项目（含用途标签） ----------
+    async refreshProjects() {
+      try { this.projectsMeta = await svc.listProjects(); } catch (e) {}
+    },
+    openCreateProject() {
+      this.projModalMode = 'create';
+      this.projForm = { name: '', purposesText: '', origName: '' };
+      this.projPending = this.projPending || null;
+      this.projModalOpen = true;
+    },
+    openEditProject(p) {
+      this.projModalMode = 'edit';
+      this.projForm = { name: p.name, purposesText: (p.purposes || []).join(', '), origName: p.name };
+      this.projPending = null;
+      this.projModalOpen = true;
+    },
+    parsePurposes(text) {
+      return (text || '').split(/[,，]/).map((s) => s.trim()).filter(Boolean);
+    },
+    addProjPurpose(pp) {
+      const cur = this.parsePurposes(this.projForm.purposesText);
+      if (cur.includes(pp)) return;
+      this.projForm.purposesText = cur.concat(pp).join(', ');
+    },
+    async saveProject() {
+      const name = (this.projForm.name || '').trim();
+      if (!name) { this.toast('请填写项目名称'); return; }
+      const purposes = this.parsePurposes(this.projForm.purposesText);
+      try {
+        if (this.projModalMode === 'create') {
+          const r = await svc.createProject(name, purposes);
+          if (!r.ok) { this.toast(r.error === 'exists' ? '已存在同名项目' : '创建失败'); return; }
+          this.toast('已创建项目：' + name);
+          const pending = this.projPending;
+          this.projPending = null;
+          if (pending) {
+            if (pending.type === 'asset') { await svc.update(pending.id, { project: name }); }
+            else if (pending.type === 'batch') { await svc.batchUpdate(this.selectedIds.slice(), { project: name }); }
+          }
+        } else {
+          const r = await svc.updateProject(this.projForm.origName, { name, purposes });
+          if (!r.ok) { this.toast(r.error === 'exists' ? '已存在同名项目' : '保存失败'); return; }
+          this.toast('已保存项目设置');
+        }
+        await this.refresh(); await this.refreshProjects();
+        this.projModalOpen = false;
+      } catch (e) { this.showFatal(e); }
+    },
+    closeProjModal() { this.projModalOpen = false; this.projPending = null; },
+    toggleProjPurpose(pp) {
+      const i = this.projPurposeSel.indexOf(pp);
+      if (i >= 0) this.projPurposeSel.splice(i, 1); else this.projPurposeSel.push(pp);
+    },
+    clearProjPurpose() { this.projPurposeSel = []; },
+    projMetaCount(name) { const m = (this.projectsMeta || []).find((x) => x.name === name); return m ? m.count : ''; },
+
+    // ---------- 标签云 / 建议 ----------
+    toggleTag(t) {
+      const i = this.tagSel.indexOf(t);
+      if (i >= 0) this.tagSel.splice(i, 1); else this.tagSel.push(t);
+    },
+    clearTagSel() { this.tagSel = []; },
+    async addSuggestTag(t) {
+      if (!this.current || (this.current.tags || []).includes(t)) return;
+      const tags = (this.current.tags || []).concat(t);
+      await svc.update(this.current.id, { tags });
+      this.current.tags = tags;
+      await this.refresh();
+      this.toast('已加标签：' + t);
+    },
+    addBatchSuggestTag(t) {
+      const cur = this.batchTagText.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
+      if (cur.includes(t)) return;
+      this.batchTagText = cur.concat(t).join(', ');
+    },
+
     // ---------- 错误提示 ----------
     showFatal(err) { this.fatal = '出错了：' + ((err && err.message) || String(err)); },
   },
@@ -435,6 +713,7 @@ createApp({
   async mounted() {
     try {
       await this.refresh();
+      await this.refreshProjects();
       if (this.lostCount) this.toast(`检测到 ${this.lostCount} 个失效资产，可在卡片上标记或移除`);
     } catch (err) { this.showFatal(err); }
     let saved = 'light';
@@ -460,7 +739,10 @@ createApp({
     window.addEventListener('unhandledrejection', (e) => this.showFatal((e.reason && e.reason.message) || e.reason));
     document.addEventListener('click', (e) => {
       if (!e.target.closest('.add-wrap')) this.addMenuOpen = false;
+      if (!e.target.closest('.lib-wrap')) this.libMenuOpen = false;
       if (!e.target.closest('.ctx-menu')) this.closeCtx();
+      if (!e.target.closest('.batch-proj-wrap')) this.batchProjOpen = false;
+      if (!e.target.closest('.tag-suggest-wrap')) this.batchTagSuggestOpen = false;
     });
   },
 }).mount('#app');

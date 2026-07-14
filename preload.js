@@ -12,6 +12,17 @@ contextBridge.exposeInMainWorld('api', {
   update: (id, patch) => ipcRenderer.invoke('assets:update', id, patch),
   setLost: (id, val) => ipcRenderer.invoke('assets:setLost', id, val),
   deleteProject: (name) => ipcRenderer.invoke('assets:deleteProject', name),
+  // 项目元信息（含用途标签）
+  listProjects: () => ipcRenderer.invoke('project:list'),
+  createProject: (name, purposes) => ipcRenderer.invoke('project:create', name, purposes),
+  updateProject: (name, patch) => ipcRenderer.invoke('project:update', name, patch),
+  // 批量 / 查重 / 库备份
+  batchUpdate: (ids, patch) => ipcRenderer.invoke('assets:batchUpdate', ids, patch),
+  batchClearTags: (ids) => ipcRenderer.invoke('assets:batchClearTags', ids),
+  batchRemove: (ids) => ipcRenderer.invoke('assets:batchRemove', ids),
+  findDuplicates: () => ipcRenderer.invoke('assets:findDuplicates'),
+  exportLib: () => ipcRenderer.invoke('lib:export'),
+  importLib: () => ipcRenderer.invoke('lib:import'),
   // 文件操作
   locate: (p) => ipcRenderer.invoke('file:locate', p),
   open: (p) => ipcRenderer.invoke('file:open', p),

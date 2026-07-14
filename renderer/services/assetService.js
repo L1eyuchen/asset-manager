@@ -46,6 +46,15 @@
     async update(id, patch) { return await window.api.update(id, patch); },
     async setLost(id, val) { return await window.api.setLost(id, val); },
     async deleteProject(name) { return await window.api.deleteProject(name); },
+    async listProjects() { return await window.api.listProjects(); },
+    async createProject(name, purposes) { return await window.api.createProject(name, purposes); },
+    async updateProject(name, patch) { return await window.api.updateProject(name, patch); },
+    async batchUpdate(ids, patch) { return await window.api.batchUpdate(ids, patch); },
+    async batchClearTags(ids) { return await window.api.batchClearTags(ids); },
+    async batchRemove(ids) { return await window.api.batchRemove(ids); },
+    async findDuplicates() { return await window.api.findDuplicates(); },
+    async exportLib() { return await window.api.exportLib(); },
+    async importLib() { return await window.api.importLib(); },
     async locate(p) { return await window.api.locate(p); },
     async open(p) { return await window.api.open(p); },
     async copyPath(p) { return await window.api.copyPath(p); },
@@ -69,6 +78,7 @@
   //  后端适配器 B：模拟数据（浏览器预览，用 localStorage 持久化）
   // ============================================================
   const LS_KEY = 'am_preview_assets';
+  const LS_PROJ = 'am_preview_projects';
   const mockBackend = {
     isMock: true,
     _load() {
@@ -85,6 +95,11 @@
       return seeded;
     },
     _save(arr) { try { localStorage.setItem(LS_KEY, JSON.stringify(arr)); } catch (e) {} },
+    _loadProj() {
+      try { const raw = localStorage.getItem(LS_PROJ); if (raw) return JSON.parse(raw) || {}; } catch (e) {}
+      return {};
+    },
+    _saveProj(o) { try { localStorage.setItem(LS_PROJ, JSON.stringify(o)); } catch (e) {} },
 
     async list() {
       return this._load().map((a) => ({ ...a, lost: !!a.userLost }));
@@ -140,7 +155,132 @@
       let n = 0;
       arr.forEach((a) => { if (a.project === name) { a.project = ''; n++; } });
       this._save(arr);
+      const meta = this._loadProj();
+      if (Object.prototype.hasOwnProperty.call(meta, name)) { delete meta[name]; this._saveProj(meta); }
       return n;
+    },
+    async listProjects() {
+      const meta = this._loadProj();
+      const set = new Set(Object.keys(meta));
+      this._load().forEach((a) => { const nm = (a.project || '').trim(); if (nm) set.add(nm); });
+      const list = [...set].map((name) => ({
+        name,
+        purposes: (meta[name] && meta[name].purposes) || [],
+        createdAt: (meta[name] && meta[name].createdAt) || 0,
+        count: this._load().filter((a) => (a.project || '') === name).length,
+      }));
+      list.sort((x, y) => {
+        const mx = !!meta[x.name], my = !!meta[y.name];
+        if (mx !== my) return mx ? -1 : 1;
+        if (x.createdAt !== y.createdAt) return (y.createdAt || 0) - (x.createdAt || 0);
+        return (y.count || 0) - (x.count || 0);
+      });
+      return list;
+    },
+    async createProject(name, purposes) {
+      const nm = (name || '').trim();
+      if (!nm) return { ok: false, error: 'empty' };
+      const meta = this._loadProj();
+      if (meta[nm]) return { ok: false, error: 'exists' };
+      meta[nm] = { name: nm, purposes: (purposes || []).filter(Boolean), createdAt: Date.now() };
+      this._saveProj(meta);
+      return { ok: true, project: meta[nm] };
+    },
+    async updateProject(name, patch) {
+      const nm = (name || '').trim();
+      const meta = this._loadProj();
+      const cur = meta[nm];
+      if (!cur) return { ok: false, error: 'notfound' };
+      let newName = (patch.name != null ? patch.name : nm).trim();
+      if (newName !== nm) {
+        if (meta[newName]) return { ok: false, error: 'exists' };
+        meta[newName] = { ...cur, name: newName };
+        delete meta[nm];
+        const arr = this._load();
+        arr.forEach((a) => { if (a.project === nm) a.project = newName; });
+        this._save(arr);
+      }
+      if (patch.purposes) meta[newName].purposes = patch.purposes.filter(Boolean);
+      this._saveProj(meta);
+      return { ok: true, project: meta[newName] };
+    },
+    async batchUpdate(ids, patch) {
+      const arr = this._load();
+      const set = new Set(ids || []);
+      arr.forEach((a) => {
+        if (!set.has(a.id)) return;
+        if (patch.tags) { const s = new Set(a.tags || []); patch.tags.forEach((t) => s.add(t)); a.tags = [...s]; }
+        if (patch.purposes) { const s = new Set(a.purposes || []); patch.purposes.forEach((p) => s.add(p)); a.purposes = [...s]; }
+        if (patch.project !== undefined) a.project = patch.project;
+      });
+      this._save(arr);
+      return set.size;
+    },
+    async batchClearTags(ids) {
+      const arr = this._load();
+      const set = new Set(ids || []);
+      let n = 0;
+      arr.forEach((a) => {
+        if (!set.has(a.id)) return;
+        if (a.tags && a.tags.length) { a.tags = []; n++; }
+      });
+      if (n) this._save(arr);
+      return n;
+    },
+    async batchRemove(ids) {
+      const set = new Set(ids || []);
+      const arr = this._load().filter((a) => !set.has(a.id));
+      this._save(arr);
+      return set.size;
+    },
+    async findDuplicates() {
+      const arr = this._load();
+      const norm = (p) => (p || '').replace(/\\/g, '/').toLowerCase().trim();
+      const groups = [];
+      const used = new Set();
+      const byPath = {};
+      arr.forEach((a) => { const k = norm(a.path); (byPath[k] = byPath[k] || []).push(a); });
+      Object.values(byPath).forEach((g) => {
+        if (g.length > 1) { groups.push({ reason: 'same-path', items: g }); g.forEach((x) => used.add(x.id)); }
+      });
+      const bySizeName = {};
+      arr.forEach((a) => {
+        if (used.has(a.id)) return;
+        const k = (a.size || 0) + '::' + (a.name || '').toLowerCase();
+        (bySizeName[k] = bySizeName[k] || []).push(a);
+      });
+      Object.values(bySizeName).forEach((g) => { if (g.length > 1) groups.push({ reason: 'same-size-name', items: g }); });
+      return groups;
+    },
+    async exportLib() {
+      const payload = { app: '资产管家', version: 1, exportedAt: new Date().toISOString(), assets: this._load() };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = '资产库备份.json'; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return '资产库备份.json';
+    },
+    importLib() {
+      return new Promise((resolve) => {
+        const inp = document.createElement('input');
+        inp.type = 'file'; inp.accept = '.json,application/json';
+        inp.onchange = () => {
+          const f = inp.files && inp.files[0];
+          if (!f) return resolve(null);
+          const r = new FileReader();
+          r.onload = () => {
+            try {
+              const raw = JSON.parse(r.result);
+              if (!raw || !Array.isArray(raw.assets)) return resolve(null);
+              this._save(raw.assets);
+              resolve(raw.assets.length);
+            } catch (e) { resolve(null); }
+          };
+          r.readAsText(f);
+        };
+        inp.click();
+      });
     },
     async locate() { return true; },
     async open() { return true; },

@@ -2,7 +2,9 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-    <title>资产管家 · 浏览器预览</title>
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' assetmedia: assetfile: data:; media-src 'self' assetmedia: assetfile: data:; font-src 'self' data:;" />
+  <title>资产管家 · 浏览器预览</title>
   <link rel="stylesheet" href="renderer/styles.css" />
 </head>
 <body>
@@ -28,6 +30,13 @@
       <symbol id="i-max" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
       <symbol id="i-restore" viewBox="0 0 24 24"><rect x="5" y="8" width="11" height="11" rx="1.5"/><path d="M8 8V6a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-2"/></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><line x1="6.5" y1="6.5" x2="17.5" y2="17.5"/><line x1="17.5" y1="6.5" x2="6.5" y2="17.5"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></symbol>
+      <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></symbol>
+      <symbol id="i-dup" viewBox="0 0 24 24"><rect x="4" y="4" width="12" height="12" rx="2"/><rect x="8" y="8" width="12" height="12" rx="2" style="fill:none"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+      <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><line x1="12" y1="11" x2="12" y2="15"/><line x1="10" y1="13" x2="14" y2="13"/></symbol>
+      <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12 11 3h7v7l-8 9Z"/><circle cx="14" cy="7" r="1.3" style="fill:currentColor;stroke:none"/></symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24"><path d="M14 5l5 5"/><path d="M4 20l1-4L16 5a2 2 0 0 1 3 3L8 19l-4 1Z"/></symbol>
     </defs>
   </svg>
   <div id="app"
@@ -64,6 +73,13 @@
           <button @click="doAdd('folder')">扫描文件夹…</button>
         </div>
       </div>
+      <div class="title-actions lib-wrap">
+        <button class="btn-ghost" @click.stop="libMenuOpen = !libMenuOpen">库</button>
+        <div v-show="libMenuOpen" class="menu">
+          <button @click="exportLib(); libMenuOpen = false">导出库…</button>
+          <button @click="importLib(); libMenuOpen = false">导入库…</button>
+        </div>
+      </div>
       <div class="win-ctl" role="group" aria-label="窗口控制">
         <button class="win-btn" @click="winMinimize()" title="最小化" aria-label="最小化"><svg class="ico"><use href="#i-min"/></svg></button>
         <button class="win-btn" @click="winToggleMax()" :title="winMaximized ? '还原' : '最大化'" aria-label="最大化或还原"><svg class="ico"><use :href="winMaximized ? '#i-restore' : '#i-max'"/></svg></button>
@@ -91,14 +107,26 @@
             <h2 class="panel-title">项目</h2>
             <button class="link-btn" @click="switchView('library')">查看全部资产 →</button>
           </div>
+          <div v-if="projPurposeOptions.length" class="proj-purpose-filter">
+            <span class="chip-label">项目用途</span>
+            <button v-for="pp in projPurposeOptions" :key="pp" class="chip" :class="{ active: projPurposeSel.includes(pp) }" @click="toggleProjPurpose(pp)">{{ pp }}</button>
+            <button v-if="projPurposeSel.length" class="chip clear" @click="clearProjPurpose">清除</button>
+          </div>
           <div v-if="projects.length" class="proj-grid">
+            <div class="proj-card new" @click="openCreateProject()">
+              <div class="proj-new-inner"><svg class="ico"><use href="#i-plus"/></svg><span>新建项目</span></div>
+            </div>
             <div v-for="p in projects" :key="p.name" class="proj-card" @click="openProject(p.name)">
               <div class="proj-top">
                 <div class="proj-name" :title="p.name">{{ p.name }}</div>
                 <div class="proj-top-right">
                   <div class="proj-count">{{ p.count }}</div>
-                  <button v-if="p.name !== '未归类'" class="proj-del" @click.stop="deleteProject(p.name)" title="删除项目" aria-label="删除项目">✕</button>
+                  <button v-if="p.name !== '未归类'" class="proj-edit" @click.stop="openEditProject(p)" title="编辑项目" aria-label="编辑项目"><svg class="ico"><use href="#i-edit"/></svg></button>
+                  <button v-if="p.name !== '未归类'" class="proj-del" @click.stop="deleteProject(p.name)" title="删除项目" aria-label="删除项目"><svg class="ico"><use href="#i-close"/></svg></button>
                 </div>
+              </div>
+              <div v-if="p.purposes && p.purposes.length" class="proj-purpose">
+                <span v-for="pp in p.purposes" :key="pp" class="mini-tag proj">{{ pp }}</span>
               </div>
               <div class="proj-break">
                 <span v-for="b in p.breakdown" :key="b.cat" class="proj-cat" :style="{ background: b.hex }" :title="CAT[b.cat].label"></span>
@@ -182,6 +210,9 @@
               <button type="button" class="sort-btn" :class="{ active: sort === 'type' }" @click="sort = 'type'">类型</button>
             </div>
           </div>
+          <button class="lib-tool-btn" :class="{ active: dupOpen }" @click="runDup" title="检测重复资产">
+            <svg class="ico"><use href="#i-dup"/></svg> 查重
+          </button>
         </div>
 
         <div class="lib-filters">
@@ -193,6 +224,11 @@
             <button v-for="p in purposeChips" :key="p" class="chip" :class="{ active: purposeSel.includes(p) }" @click="togglePurpose(p)">{{ p }}</button>
             <button v-if="purposeSel.length" class="chip clear" @click="clearPurpose">清除用途</button>
           </div>
+          <div class="chips tag-chips" v-if="allAssetTags.length">
+            <span class="chip-label">标签</span>
+            <button v-for="t in allAssetTags" :key="t.tag" class="chip" :class="{ active: tagSel.includes(t.tag) }" @click="toggleTag(t.tag)">{{ t.tag }}<i class="cnt">{{ t.count }}</i></button>
+            <button v-if="tagSel.length" class="chip clear" @click="clearTagSel">清除标签</button>
+          </div>
         </div>
 
         <div class="lib-count">
@@ -201,10 +237,35 @@
         </div>
         <div class="lib-hint">单击预览 · 双击打开原文件 · 空格快速预览 · 右键更多操作</div>
 
+        <div v-if="dupOpen" class="dup-panel">
+          <div class="dup-head">
+            <span>重复检测（{{ dupGroups.length }} 组）</span>
+            <button class="link-btn" @click="dupOpen = false">收起</button>
+          </div>
+          <div v-if="!dupGroups.length" class="dup-empty">没有发现重复资产 🎉</div>
+          <div v-for="g in dupGroups" :key="g.items[0].id" class="dup-group">
+            <div class="dup-reason">{{ g.reason === 'same-path' ? '相同路径（同一文件被收录多次）' : '文件名与大小相同（可能是同一份的副本）' }} · 共 {{ g.items.length }} 个</div>
+            <div class="dup-items">
+              <div v-for="a in g.items" :key="a.id" class="dup-item">
+                <span class="dup-name">{{ a.name }}</span>
+                <span class="dup-path" :title="a.path">{{ a.path }}</span>
+                <button @click="remove(a)">移除</button>
+              </div>
+            </div>
+            <div class="dup-keep">
+              <button @click="keepFirst(g)">保留首个，移除其余</button>
+            </div>
+          </div>
+        </div>
+
         <div v-if="libraryList.length" class="card-grid">
           <div v-for="a in libraryList" :key="a.id"
-               class="card" :class="{ selected: a.id === selectedId, lost: a.lost }"
+               class="card" :class="{ selected: isSelected(a.id), lost: a.lost }"
                @click="onCardClick(a)" @dblclick="onCardDblClick(a)" @contextmenu.prevent="openCtx(a, $event)">
+            <button class="sel-check" :class="{ on: isSelected(a.id) }" @click.stop="toggleSelect(a)"
+                    :aria-label="isSelected(a.id) ? '取消选择' : '选择'" :title="isSelected(a.id) ? '取消选择' : '选择'">
+              <svg class="ico"><use :href="isSelected(a.id) ? '#i-check' : '#i-circle'"/></svg>
+            </button>
             <div class="card-thumb">
               <img v-if="a.category === 'image' && hasThumb(a)" :src="thumbUrl(a)" @error="onThumbErr(a)" :alt="a.name" />
               <video v-else-if="a.category === 'video' && !isPreview" class="card-media" :src="mediaUrl(a)" preload="metadata" muted playsinline></video>
@@ -235,6 +296,38 @@
         </div>
       </section>
     </main>
+
+    <!-- ===== 批量操作栏（勾选资产后出现） ===== -->
+    <div v-if="selectedIds.length" class="batch-bar">
+      <div class="batch-info">已选 <b>{{ selectedIds.length }}</b> 项</div>
+      <button class="batch-btn" @click="selectAllFiltered">全选当前</button>
+      <button class="batch-btn" @click="clearSelection">取消选择</button>
+      <div class="batch-div"></div>
+      <div class="batch-tag">
+        <input v-model="batchTagText" @keyup.enter="applyBatchTags" type="text" placeholder="批量加标签，回车应用" />
+        <button class="batch-btn primary" @click="applyBatchTags">加标签</button>
+      </div>
+      <div class="batch-proj-wrap">
+        <button class="batch-btn" @click.stop="toggleBatchProj">加入项目…</button>
+        <div v-show="batchProjOpen" class="proj-pop">
+          <div class="proj-pop-head">选择要加入的项目</div>
+          <button v-for="p in allProjects" :key="p" class="proj-pop-item" @click="applyBatchProjectTo(p)">
+            <span class="pp-name">{{ p }}</span>
+            <span class="pp-count">{{ projMetaCount(p) }}</span>
+          </button>
+          <button class="proj-pop-item new" @click="openBatchNewProject()"><svg class="ico"><use href="#i-folder-plus"/></svg> 新建项目…</button>
+        </div>
+      </div>
+      <div class="tag-suggest-wrap">
+        <button class="batch-btn" @click.stop="batchTagSuggestOpen = !batchTagSuggestOpen">常用标签</button>
+        <div v-show="batchTagSuggestOpen" class="tag-suggest-pop">
+          <button v-for="t in allAssetTags" :key="t.tag" class="tag-sug" @click="addBatchSuggestTag(t.tag)">{{ t.tag }}</button>
+          <span v-if="!allAssetTags.length" class="tag-sug-empty">暂无任何标签</span>
+        </div>
+      </div>
+      <button class="batch-btn warn" @click="clearBatchTags">清除标签</button>
+      <button class="batch-btn danger" @click="batchRemove">批量移除</button>
+    </div>
 
     <!-- ===== 拖拽遮罩 ===== -->
     <div v-show="dragging" class="dropzone">
@@ -287,6 +380,10 @@
         <div class="drawer-field">
           <label>标签</label>
           <input ref="tagInput" :value="(current.tags || []).join(', ')" @change="saveTags" type="text" placeholder="用逗号分隔，如：重要, 待整理" />
+          <div class="tag-suggest" v-if="assetTagSuggestions.length">
+            <span class="ts-label">已用标签（点击添加）</span>
+            <button v-for="s in assetTagSuggestions" :key="s.tag" class="ts-chip" @click="addSuggestTag(s.tag)">+ {{ s.tag }}</button>
+          </div>
         </div>
         <div class="drawer-field">
           <label>用途标签</label>
@@ -315,6 +412,45 @@
       <button @click="ctxTag">添加标签</button>
       <button @click="ctxJoinProject">加入项目</button>
       <button @click="ctxToggleLost">{{ ctx.asset && ctx.asset.lost ? '恢复为有效' : '标记失效' }}</button>
+    </div>
+
+    <!-- ===== 通用确认弹窗（替代原生 confirm） ===== -->
+    <div v-if="confirmOpen" class="modal-scrim" @click.self="closeConfirm">
+      <div class="modal confirm-modal" :class="{ danger: confirmDanger }">
+        <div class="modal-title">{{ confirmTitle }}</div>
+        <div class="modal-msg">{{ confirmMsg }}</div>
+        <div class="modal-actions">
+          <button class="modal-btn" @click="closeConfirm">{{ confirmCancelText }}</button>
+          <button class="modal-btn" :class="confirmDanger ? 'danger' : 'primary'" @click="confirmOk">{{ confirmOkText }}</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== 新建 / 编辑项目弹窗 ===== -->
+    <div v-if="projModalOpen" class="modal-scrim" @click.self="closeProjModal">
+      <div class="modal proj-modal">
+        <div class="modal-head">
+          <span class="modal-title">{{ projModalMode === 'create' ? '新建项目' : '编辑项目' }}</span>
+          <button class="icon-btn" @click="closeProjModal" aria-label="关闭">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="field">
+            <label>项目名称</label>
+            <input v-model="projForm.name" type="text" :placeholder="projModalMode === 'create' ? '如：年度汇报' : ''" @keyup.enter="saveProject" />
+          </div>
+          <div class="field">
+            <label>用途标签（用于归类，逗号分隔）</label>
+            <input v-model="projForm.purposesText" type="text" placeholder="如：工作, 客户交付" @keyup.enter="saveProject" />
+            <div class="purp-suggest" v-if="projPurposeOptions.length">
+              <button v-for="pp in projPurposeOptions" :key="pp" class="purp-chip" @click="addProjPurpose(pp)">+ {{ pp }}</button>
+            </div>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button class="modal-btn" @click="closeProjModal">取消</button>
+          <button class="modal-btn primary" @click="saveProject">{{ projModalMode === 'create' ? '创建' : '保存' }}</button>
+        </div>
+      </div>
     </div>
 
     <!-- ===== 提示 ===== -->

@@ -7,7 +7,7 @@ let USER_DATA = '';
 let DB_PATH = '';
 
 let mainWindow = null;
-let db = { assets: [] };
+let db = { assets: [], projects: {} };
 
 // 缩略图方案：渲染进程直接读取原文件 / 视频取首帧，无需 sharp/ffmpeg，
 // 不依赖原生编译（MSVC），也不向 C 盘写入任何缩略图缓存。
@@ -17,10 +17,18 @@ function loadDB() {
   try {
     const d = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
     if (!d.assets) d.assets = [];
+    if (!d.projects || typeof d.projects !== 'object') d.projects = {};
     return d;
   } catch (e) {
-    return { assets: [] };
+    return { assets: [], projects: {} };
   }
+}
+// 反向兼容：把“只存在于资产上、但还没有元信息”的项目补进 projects
+function ensureProjects() {
+  db.assets.forEach((a) => {
+    const nm = (a.project || '').trim();
+    if (nm && !db.projects[nm]) db.projects[nm] = { name: nm, purposes: [], createdAt: 0 };
+  });
 }
 function saveDB() {
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
@@ -130,6 +138,28 @@ async function scanDir(dir, depth, collector) {
   }
 }
 
+// ---------- 重复检测：按路径 / 按 大小+文件名 分组 ----------
+function findDuplicates() {
+  const norm = (p) => (p || '').replace(/\\/g, '/').toLowerCase().trim();
+  const groups = [];
+  const used = new Set(); // 已被“同路径”组占用的 id，避免重复计入
+  // 1) 完全相同的路径（同一文件被收录两次）
+  const byPath = {};
+  db.assets.forEach((a) => { const k = norm(a.path); (byPath[k] = byPath[k] || []).push(a); });
+  Object.values(byPath).forEach((g) => {
+    if (g.length > 1) { groups.push({ reason: 'same-path', items: g }); g.forEach((x) => used.add(x.id)); }
+  });
+  // 2) 文件名 + 大小 相同（很可能是同一份文件的不同副本）
+  const bySizeName = {};
+  db.assets.forEach((a) => {
+    if (used.has(a.id)) return;
+    const k = (a.size || 0) + '::' + (a.name || '').toLowerCase();
+    (bySizeName[k] = bySizeName[k] || []).push(a);
+  });
+  Object.values(bySizeName).forEach((g) => { if (g.length > 1) groups.push({ reason: 'same-size-name', items: g }); });
+  return groups;
+}
+
 // ---------- 协议（原文件媒体流 / 直接按路径提供原文件，避免暴露真实路径） ----------
 function registerProtocols() {
   protocol.registerFileProtocol('assetmedia', (request, cb) => {
@@ -221,8 +251,51 @@ function registerIpc() {
   ipcMain.handle('assets:deleteProject', (e, name) => {
     let n = 0;
     db.assets.forEach((a) => { if (a.project === name) { a.project = ''; n++; } });
-    if (n) saveDB();
+    const had = Object.prototype.hasOwnProperty.call(db.projects, name);
+    if (had) delete db.projects[name];
+    if (n || had) saveDB();
     return n;
+  });
+  // 项目元信息（含用途标签）列表：合并 db.projects 与资产上出现的项目名
+  ipcMain.handle('project:list', () => {
+    const set = new Set(Object.keys(db.projects));
+    db.assets.forEach((a) => { const nm = (a.project || '').trim(); if (nm) set.add(nm); });
+    const list = [...set].map((name) => ({
+      name,
+      purposes: (db.projects[name] && db.projects[name].purposes) || [],
+      createdAt: (db.projects[name] && db.projects[name].createdAt) || 0,
+      count: db.assets.filter((a) => (a.project || '') === name).length,
+    }));
+    list.sort((x, y) => {
+      const mx = !!db.projects[x.name], my = !!db.projects[y.name];
+      if (mx !== my) return mx ? -1 : 1; // 显式创建的项目靠前
+      if (x.createdAt !== y.createdAt) return (y.createdAt || 0) - (x.createdAt || 0);
+      return (y.count || 0) - (x.count || 0);
+    });
+    return list;
+  });
+  ipcMain.handle('project:create', (e, name, purposes) => {
+    const nm = (name || '').trim();
+    if (!nm) return { ok: false, error: 'empty' };
+    if (db.projects[nm]) return { ok: false, error: 'exists' };
+    db.projects[nm] = { name: nm, purposes: (purposes || []).filter(Boolean), createdAt: Date.now() };
+    saveDB();
+    return { ok: true, project: db.projects[nm] };
+  });
+  ipcMain.handle('project:update', (e, name, patch) => {
+    const nm = (name || '').trim();
+    const cur = db.projects[nm];
+    if (!cur) return { ok: false, error: 'notfound' };
+    let newName = (patch.name != null ? patch.name : nm).trim();
+    if (newName !== nm) {
+      if (db.projects[newName]) return { ok: false, error: 'exists' };
+      db.projects[newName] = { ...cur, name: newName };
+      delete db.projects[nm];
+      db.assets.forEach((a) => { if (a.project === nm) a.project = newName; });
+    }
+    if (patch.purposes) db.projects[newName].purposes = patch.purposes.filter(Boolean);
+    saveDB();
+    return { ok: true, project: db.projects[newName] };
   });
   ipcMain.handle('assets:update', (e, id, patch) => {
     const a = db.assets.find((x) => x.id === id);
@@ -234,6 +307,70 @@ function registerIpc() {
     if (patch.project !== undefined) a.project = patch.project;
     saveDB();
     return true;
+  });
+  // 批量更新：合并 tags / purposes，直接设置 project
+  ipcMain.handle('assets:batchUpdate', (e, ids, patch) => {
+    const set = new Set(ids || []);
+    let n = 0;
+    db.assets.forEach((a) => {
+      if (!set.has(a.id)) return;
+      if (patch.tags) { const s = new Set(a.tags || []); patch.tags.forEach((t) => s.add(t)); a.tags = [...s]; }
+      if (patch.purposes) { const s = new Set(a.purposes || []); patch.purposes.forEach((p) => s.add(p)); a.purposes = [...s]; }
+      if (patch.project !== undefined) a.project = patch.project;
+      n++;
+    });
+      if (n) saveDB();
+      return n;
+  });
+  // 批量清除标签
+  ipcMain.handle('assets:batchClearTags', (e, ids) => {
+    const set = new Set(ids || []);
+    let n = 0;
+    db.assets.forEach((a) => {
+      if (!set.has(a.id)) return;
+      if (a.tags && a.tags.length) { a.tags = []; n++; }
+    });
+    if (n) saveDB();
+    return n;
+  });
+  // 批量移除
+  ipcMain.handle('assets:batchRemove', (e, ids) => {
+    const before = db.assets.length;
+    const set = new Set(ids || []);
+    db.assets = db.assets.filter((a) => !set.has(a.id));
+    const removed = before - db.assets.length;
+    if (removed) saveDB();
+    return removed;
+  });
+  // 重复检测
+  ipcMain.handle('assets:findDuplicates', () => findDuplicates());
+  // 库导出：写一份 JSON 备份到用户指定位置
+  ipcMain.handle('lib:export', async () => {
+    const r = await dialog.showSaveDialog(mainWindow, {
+      title: '导出资产库',
+      defaultPath: '资产库备份_' + new Date().toISOString().slice(0, 10) + '.json',
+      filters: [{ name: 'JSON 备份', extensions: ['json'] }],
+    });
+    if (r.canceled || !r.filePath) return null;
+    const payload = { app: '资产管家', version: 1, exportedAt: new Date().toISOString(), assets: db.assets, projects: db.projects };
+    fs.writeFileSync(r.filePath, JSON.stringify(payload, null, 2));
+    return r.filePath;
+  });
+  // 库导入：读取备份 JSON 并整体替换当前库
+  ipcMain.handle('lib:import', async () => {
+    const r = await dialog.showOpenDialog(mainWindow, {
+      title: '导入资产库',
+      properties: ['openFile'],
+      filters: [{ name: 'JSON 备份', extensions: ['json'] }],
+    });
+    if (r.canceled || !r.filePaths.length) return null;
+    const raw = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8'));
+    if (!raw || !Array.isArray(raw.assets)) throw new Error('文件格式不正确：缺少 assets 数组');
+    db.assets = raw.assets;
+    db.projects = (raw.projects && typeof raw.projects === 'object') ? raw.projects : {};
+    ensureProjects();
+    saveDB();
+    return db.assets.length;
   });
   ipcMain.handle('file:locate', (e, p) => { try { shell.showItemInFolder(p); return true; } catch (e) { return false; } });
   ipcMain.handle('file:open', (e, p) => { try { shell.openPath(p); return true; } catch (e) { return false; } });
@@ -269,6 +406,7 @@ app.whenReady().then(() => {
   USER_DATA = newUserData;
   DB_PATH = path.join(USER_DATA, 'library.json');
   db = loadDB();
+  ensureProjects();
   registerProtocols();
   registerIpc();
   createWindow();

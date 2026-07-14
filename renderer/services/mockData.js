@@ -24,6 +24,10 @@
       { name: '产品发布会主视觉.png', path: 'D:\\设计\\2026\\发布会\\主视觉.png', category: 'image',
         size: 3820000, thumb: svgThumb('主视觉', '#5B8CFF', '#3651D6'), addedAt: now - 0.2 * day,
         project: '年度汇报', purposes: ['工作'] },
+      // 重复示例：同一份图的另一份副本（路径不同，但文件名与大小相同，用于演示“查重”）
+      { name: '产品发布会主视觉.png', path: 'D:\\设计\\2026\\发布会\\备份\\主视觉.png', category: 'image',
+        size: 3820000, thumb: svgThumb('主视觉', '#5B8CFF', '#3651D6'), addedAt: now - 0.15 * day,
+        project: '年度汇报', purposes: ['工作'] },
       { name: '新品发布会_终稿.pptx', path: 'D:\\汇报\\发布会_终稿.pptx', category: 'ppt',
         size: 8400000, addedAt: now - 0.3 * day, project: '年度汇报', purposes: ['工作'] },
       { name: '品牌宣传片_成片.mp4', path: 'E:\\视频素材\\品牌片\\成片_v3.mp4', category: 'video',
