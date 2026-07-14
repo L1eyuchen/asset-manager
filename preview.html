@@ -206,7 +206,8 @@
                class="card" :class="{ selected: a.id === selectedId, lost: a.lost }"
                @click="onCardClick(a)" @dblclick="onCardDblClick(a)" @contextmenu.prevent="openCtx(a, $event)">
             <div class="card-thumb">
-              <img v-if="hasThumb(a)" :src="thumbUrl(a)" @error="onThumbErr(a)" :alt="a.name" />
+              <img v-if="a.category === 'image' && hasThumb(a)" :src="thumbUrl(a)" @error="onThumbErr(a)" :alt="a.name" />
+              <video v-else-if="a.category === 'video' && !isPreview" class="card-media" :src="mediaUrl(a)" preload="metadata" muted playsinline></video>
               <div v-else class="type-tile" :style="{ background: CAT[a.category].hex }">{{ CAT[a.category].tile }}</div>
               <span class="card-cat" :style="{ background: CAT[a.category].hex }">{{ CAT[a.category].label }}</span>
               <span v-if="a.lost" class="lost-badge">已失效</span>

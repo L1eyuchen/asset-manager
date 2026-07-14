@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy"
-    content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' assetthumb: assetmedia: data:; media-src 'self' assetmedia: assetthumb: data:; font-src 'self' data:;" />
+    content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' assetmedia: assetfile: data:; media-src 'self' assetmedia: assetfile: data:; font-src 'self' data:;" />
   <title>资产管家</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -208,7 +208,8 @@
                class="card" :class="{ selected: a.id === selectedId, lost: a.lost }"
                @click="onCardClick(a)" @dblclick="onCardDblClick(a)" @contextmenu.prevent="openCtx(a, $event)">
             <div class="card-thumb">
-              <img v-if="hasThumb(a)" :src="thumbUrl(a)" @error="onThumbErr(a)" :alt="a.name" />
+              <img v-if="a.category === 'image' && hasThumb(a)" :src="thumbUrl(a)" @error="onThumbErr(a)" :alt="a.name" />
+              <video v-else-if="a.category === 'video' && !isPreview" class="card-media" :src="mediaUrl(a)" preload="metadata" muted playsinline></video>
               <div v-else class="type-tile" :style="{ background: CAT[a.category].hex }">{{ CAT[a.category].tile }}</div>
               <span class="card-cat" :style="{ background: CAT[a.category].hex }">{{ CAT[a.category].label }}</span>
               <span v-if="a.lost" class="lost-badge">已失效</span>

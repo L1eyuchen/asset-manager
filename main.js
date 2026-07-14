@@ -1,21 +1,16 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, protocol, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { spawn } = require('child_process');
 const crypto = require('crypto');
 
 let USER_DATA = '';
 let DB_PATH = '';
-let THUMB_DIR = '';
 
 let mainWindow = null;
 let db = { assets: [] };
 
-// ---- 缩略图依赖（可选，缺失则自动降级） ----
-let sharp = null;
-try { sharp = require('sharp'); } catch (e) { /* 无 sharp：图片缩略图降级为原图 */ }
-let ffmpegPath = null;
-try { ffmpegPath = require('ffmpeg-static'); } catch (e) { /* 无 ffmpeg：视频缩略图降级为占位 */ }
+// 缩略图方案：渲染进程直接读取原文件 / 视频取首帧，无需 sharp/ffmpeg，
+// 不依赖原生编译（MSVC），也不向 C 盘写入任何缩略图缓存。
 
 // ---------- 数据存储 ----------
 function loadDB() {
@@ -31,7 +26,6 @@ function saveDB() {
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
   fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2));
 }
-function thumbPath(id) { return path.join(THUMB_DIR, id + '.jpg'); }
 
 // ---------- 文件分类 ----------
 const EXT_MAP = {
@@ -105,20 +99,6 @@ async function buildAsset(filePath) {
     purposes: [],   // 用途标签（手动）：工作 / 个人 / 学习 / 自定义
     project: '',    // 所属项目（手动，'' = 未归类）
   };
-  // 生成缩略图（异步、失败不影响收录）
-  try {
-    fs.mkdirSync(THUMB_DIR, { recursive: true });
-    const tp = thumbPath(id);
-    if (asset.category === 'image' && sharp && !fs.existsSync(tp)) {
-      await sharp(filePath).resize(420, 420, { fit: 'cover' }).jpeg({ quality: 72 }).toFile(tp);
-    } else if (asset.category === 'video' && ffmpegPath && !fs.existsSync(tp)) {
-      await new Promise((res, rej) => {
-        const p = spawn(ffmpegPath, ['-y', '-ss', '00:00:01', '-i', filePath, '-vframes', '1', '-q:v', '3', tp]);
-        p.on('exit', (c) => (c === 0 ? res() : rej(new Error('ffexit ' + c))));
-        p.on('error', rej);
-      });
-    }
-  } catch (e) { /* 缩略图失败忽略 */ }
   return asset;
 }
 
@@ -150,17 +130,24 @@ async function scanDir(dir, depth, collector) {
   }
 }
 
-// ---------- 协议（缩略图 / 原文件媒体流，避免暴露真实路径） ----------
+// ---------- 协议（原文件媒体流 / 直接按路径提供原文件，避免暴露真实路径） ----------
 function registerProtocols() {
-  protocol.registerFileProtocol('assetthumb', (request, cb) => {
-    const id = decodeURIComponent(request.url.replace('assetthumb://', '').split('?')[0]);
-    const tp = thumbPath(id);
-    if (fs.existsSync(tp)) cb({ path: tp }); else cb({ error: 404 });
-  });
   protocol.registerFileProtocol('assetmedia', (request, cb) => {
     const id = decodeURIComponent(request.url.replace('assetmedia://', '').split('?')[0]);
     const a = db.assets.find((x) => x.id === id);
     if (a && fs.existsSync(a.path)) cb({ path: a.path }); else cb({ error: 404 });
+  });
+  // 直接按绝对路径提供原文件（图片缩略图 / 视频首帧源），不写任何缓存
+  protocol.registerFileProtocol('assetfile', (request, cb) => {
+    try {
+      let raw = decodeURIComponent(request.url.replace('assetfile://', ''));
+      if (raw.startsWith('/')) raw = raw.slice(1); // 规范化可能的前导斜杠
+      if (!path.isAbsolute(raw)) return cb({ error: 403 });
+      const norm = path.normalize(raw);
+      if (norm.includes('..')) return cb({ error: 403 }); // 防目录穿越
+      if (!fs.existsSync(norm)) return cb({ error: 404 });
+      cb({ path: norm });
+    } catch (e) { cb({ error: 500 }); }
   });
 }
 
@@ -219,7 +206,6 @@ function registerIpc() {
     db.assets = db.assets.filter((a) => a.id !== id);
     if (db.assets.length !== before) {
       saveDB();
-      try { fs.unlinkSync(thumbPath(id)); } catch (e) {}
       return true;
     }
     return false;
@@ -266,9 +252,22 @@ function registerIpc() {
 
 // ---------- 启动 ----------
 app.whenReady().then(() => {
-  USER_DATA = app.getPath('userData');
+  // 读取 Electron 默认 userData（通常在 C 盘）位置，用于一次性迁移
+  const defaultUserData = app.getPath('userData');
+  // 把全部用户数据改到 exe 同目录（D 盘），从此不再写 C 盘
+  const newUserData = path.join(path.dirname(app.getPath('exe')), 'userData');
+  // 迁移：仅当 D 盘尚无数据、且 C 盘旧数据存在时，复制过来（只读，不新增 C 盘占用）
+  try {
+    const oldDB = path.join(defaultUserData, 'library.json');
+    const newDB = path.join(newUserData, 'library.json');
+    if (fs.existsSync(oldDB) && !fs.existsSync(newDB)) {
+      fs.mkdirSync(path.dirname(newDB), { recursive: true });
+      fs.copyFileSync(oldDB, newDB);
+    }
+  } catch (e) { /* 迁移失败不影响启动 */ }
+  app.setPath('userData', newUserData); // 重定向 Electron 用户目录到 D 盘
+  USER_DATA = newUserData;
   DB_PATH = path.join(USER_DATA, 'library.json');
-  THUMB_DIR = path.join(USER_DATA, 'thumbs');
   db = loadDB();
   registerProtocols();
   registerIpc();

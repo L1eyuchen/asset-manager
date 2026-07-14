@@ -50,8 +50,9 @@
     async open(p) { return await window.api.open(p); },
     async copyPath(p) { return await window.api.copyPath(p); },
     thumbUrl(a) {
-      if (a.category === 'image' || a.category === 'video') return `assetthumb://${a.id}.jpg`;
-      return null;
+      // 图片：渲染层直接读取原文件（assetfile 协议），无需缩略图缓存
+      if (a.category === 'image') return `assetfile://${encodeURIComponent(a.path)}`;
+      return null; // 视频/音频/文档由渲染层用 mediaUrl 或类型图标展示
     },
     mediaUrl(a) { return `assetmedia://${a.id}`; },
     // 自定义窗口控制（无边框窗口），守卫缺失的 api.win
