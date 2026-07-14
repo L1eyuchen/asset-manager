@@ -1,0 +1,32 @@
+{
+  "name": "asset-manager",
+  "version": "1.0.0",
+  "description": "Windows 资产管理系统 — 归类图片/音频/视频/文档/PDF/Excel，预览并快速定位原文件",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder"
+  },
+  "build": {
+    "appId": "com.assetmanager.app",
+    "productName": "资产管家",
+    "files": ["main.js", "preload.js", "renderer/**/*"],
+    "directories": { "output": "dist" },
+    "win": {
+      "target": ["portable"],
+      "artifactName": "资产管家-${version}.${ext}"
+    }
+  },
+  "dependencies": {
+    "sharp": "^0.33.5"
+  },
+  "optionalDependencies": {
+    "ffmpeg-static": "^5.2.0"
+  },
+  "devDependencies": {
+    "electron": "^31.0.0",
+    "electron-builder": "^24.13.3"
+  }
+}

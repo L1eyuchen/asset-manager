@@ -1,0 +1,19 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('api', {
+  // 收录
+  addFiles: () => ipcRenderer.invoke('dialog:addFiles'),
+  addFolder: () => ipcRenderer.invoke('dialog:addFolder'),
+  listAssets: () => ipcRenderer.invoke('assets:list'),
+  addAssets: (paths) => ipcRenderer.invoke('assets:add', paths),
+  scan: (dir) => ipcRenderer.invoke('assets:scan', dir),
+  // 管理
+  remove: (id) => ipcRenderer.invoke('assets:remove', id),
+  update: (id, patch) => ipcRenderer.invoke('assets:update', id, patch),
+  setLost: (id, val) => ipcRenderer.invoke('assets:setLost', id, val),
+  deleteProject: (name) => ipcRenderer.invoke('assets:deleteProject', name),
+  // 文件操作
+  locate: (p) => ipcRenderer.invoke('file:locate', p),
+  open: (p) => ipcRenderer.invoke('file:open', p),
+  copyPath: (p) => ipcRenderer.invoke('copy-path', p),
+});

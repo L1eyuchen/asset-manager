@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+    <title>资产管家 · 浏览器预览</title>
+  <link rel="stylesheet" href="renderer/styles.css" />
+</head>
+<body>
+  <div id="app"
+    @dragenter="onDragEnter" @dragover="onDragOver" @dragleave="onDragLeave" @drop="onDrop">
+
+    <!-- ===== 标题栏 ===== -->
+    <header class="titlebar">
+      <div class="title-left">
+        <div class="logo" aria-hidden="true"></div>
+        <span class="app-name">资产管家</span>
+        <span v-if="isPreview" class="preview-badge">预览模式</span>
+      </div>
+      <nav class="nav-tabs">
+        <button class="tab" :class="{ active: view === 'workbench' }" @click="switchView('workbench')">工作台</button>
+        <button class="tab" :class="{ active: view === 'library' }" @click="switchView('library')">资产库</button>
+      </nav>
+      <div class="title-actions add-wrap">
+        <button class="btn-primary" @click.stop="addMenuOpen = !addMenuOpen">+ 收录资产</button>
+        <div v-show="addMenuOpen" class="menu">
+          <button @click="doAdd('files')">选择文件…</button>
+          <button @click="doAdd('folder')">扫描文件夹…</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main">
+      <!-- ============ 工作台（按项目组织） ============ -->
+      <section v-show="view === 'workbench'" class="view">
+        <div class="hero">
+          <div class="hero-greet">
+            <h1>{{ greeting }}</h1>
+            <p>{{ todayText }}</p>
+          </div>
+          <div class="hero-total">
+            <div class="hero-num">{{ totalCount }}</div>
+            <div class="hero-label">项资产 · 共 {{ totalSizeText }}</div>
+          </div>
+        </div>
+
+        <!-- 项目视图：按 project 聚合 -->
+        <section class="panel project-panel">
+          <div class="panel-head">
+            <h2 class="panel-title">项目</h2>
+            <button class="link-btn" @click="switchView('library')">查看全部资产 →</button>
+          </div>
+          <div v-if="projects.length" class="proj-grid">
+            <div v-for="p in projects" :key="p.name" class="proj-card" @click="openProject(p.name)">
+              <div class="proj-top">
+                <div class="proj-name" :title="p.name">{{ p.name }}</div>
+                <div class="proj-top-right">
+                  <div class="proj-count">{{ p.count }}</div>
+                  <button v-if="p.name !== '未归类'" class="proj-del" @click.stop="deleteProject(p.name)" title="删除项目" aria-label="删除项目">✕</button>
+                </div>
+              </div>
+              <div class="proj-break">
+                <span v-for="b in p.breakdown" :key="b.cat" class="proj-cat" :style="{ background: b.hex }" :title="CAT[b.cat].label"></span>
+              </div>
+              <div class="proj-recent">
+                <template v-for="a in p.recent" :key="a.id">
+                  <img v-if="hasThumb(a)" :src="thumbUrl(a)" @error="onThumbErr(a)" class="proj-thumb" :alt="a.name" />
+                  <div v-else class="proj-thumb" :style="{ background: CAT[a.category].hex }">{{ CAT[a.category].tile }}</div>
+                </template>
+              </div>
+              <div class="proj-meta">
+                <span v-if="p.lost" class="proj-lost">⚠ {{ p.lost }} 个失效</span>
+                <span v-else class="proj-sub">{{ p.breakdown.length }} 类 · 最近收录</span>
+              </div>
+            </div>
+          </div>
+          <div v-else class="recent-empty">还没有资产，先去收录几个吧。</div>
+        </section>
+
+        <div class="wb-cols">
+          <div class="panel quick-panel">
+            <h2 class="panel-title">快速收录</h2>
+            <p class="panel-hint">把文件收进来，系统只记录位置，不复制你的文件。</p>
+            <div class="quick-actions">
+              <button class="quick-btn" @click="doAdd('files')">
+                <span class="q-ico">📂</span>
+                <span class="q-text"><b>选择文件</b><i>逐个挑选要收录的文件</i></span>
+              </button>
+              <button class="quick-btn" @click="doAdd('folder')">
+                <span class="q-ico">🗂️</span>
+                <span class="q-text"><b>扫描文件夹</b><i>把整个文件夹批量收录</i></span>
+              </button>
+              <button class="quick-btn ghost" @click="doAdd('drag')">
+                <span class="q-ico">✥</span>
+                <span class="q-text"><b>拖拽收录</b><i>直接把文件拖进窗口</i></span>
+              </button>
+            </div>
+          </div>
+
+          <div class="panel recent-panel">
+            <div class="panel-head">
+              <h2 class="panel-title">最近收录</h2>
+              <button class="link-btn" @click="switchView('library')">查看全部 →</button>
+            </div>
+            <div class="recent-grid">
+              <p v-if="!recent.length" class="recent-empty">还没有资产，先去收录几个吧。</p>
+              <div v-for="a in recent" :key="a.id" class="recent-item" @click="openPreview(a)">
+                <img v-if="hasThumb(a)" :src="thumbUrl(a)" @error="onThumbErr(a)" class="recent-img" :alt="a.name" />
+                <div v-else class="recent-thumb" :style="{ background: CAT[a.category].hex }">{{ CAT[a.category].tile }}</div>
+                <div class="recent-name">{{ a.name }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel dist-panel">
+          <h2 class="panel-title">存储分布</h2>
+          <div class="dist-bar">
+            <span v-for="d in dist" :key="d.key" :style="{ width: d.pct + '%', background: d.hex }" :title="d.label + ' ' + d.count"></span>
+          </div>
+          <div class="dist-legend">
+            <span v-if="!dist.length">暂无数据</span>
+            <span v-for="d in dist" :key="d.key"><i :style="{ background: d.hex }"></i>{{ d.label }} {{ d.count }}</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 资产库（文件种类 × 用途 二维筛选） ============ -->
+      <section v-show="view === 'library'" class="view">
+        <div class="lib-toolbar">
+          <div class="search-wrap">
+            <span class="search-ico">⌕</span>
+            <input v-model="query" type="text" placeholder="搜索名称、标签、用途、项目或路径…" />
+          </div>
+          <select v-model="sort" class="sort-select">
+            <option value="recent">最近添加</option>
+            <option value="name">名称</option>
+            <option value="size">大小</option>
+            <option value="type">类型</option>
+          </select>
+        </div>
+
+        <div class="lib-filters">
+          <div class="chips">
+            <button v-for="f in FILTERS" :key="f.key" class="chip" :class="{ active: filter === f.key }" @click="filter = f.key">{{ f.label }}</button>
+          </div>
+          <div class="chips purpose-chips">
+            <span class="chip-label">用途</span>
+            <button v-for="p in purposeChips" :key="p" class="chip" :class="{ active: purposeSel.includes(p) }" @click="togglePurpose(p)">{{ p }}</button>
+            <button v-if="purposeSel.length" class="chip clear" @click="clearPurpose">清除用途</button>
+          </div>
+        </div>
+
+        <div class="lib-count">
+          {{ libCountText }}
+          <button v-if="projectSel" class="pill-clear" @click="clearProject">项目：{{ projectSel }} ✕</button>
+        </div>
+        <div class="lib-hint">单击预览 · 双击打开原文件 · 空格快速预览 · 右键更多操作</div>
+
+        <div v-if="libraryList.length" class="card-grid">
+          <div v-for="a in libraryList" :key="a.id"
+               class="card" :class="{ selected: a.id === selectedId, lost: a.lost }"
+               @click="onCardClick(a)" @dblclick="onCardDblClick(a)" @contextmenu.prevent="openCtx(a, $event)">
+            <div class="card-thumb">
+              <img v-if="hasThumb(a)" :src="thumbUrl(a)" @error="onThumbErr(a)" :alt="a.name" />
+              <div v-else class="type-tile" :style="{ background: CAT[a.category].hex }">{{ CAT[a.category].tile }}</div>
+              <span class="card-cat" :style="{ background: CAT[a.category].hex }">{{ CAT[a.category].label }}</span>
+              <span v-if="a.lost" class="lost-badge">已失效</span>
+            </div>
+            <div class="card-body">
+              <div class="card-name" :title="a.name">{{ a.name }}</div>
+              <div class="card-path" :title="a.path">{{ a.path }}</div>
+              <div v-if="(a.purposes && a.purposes.length) || a.project" class="card-tags">
+                <span v-for="p in (a.purposes || [])" :key="p" class="mini-tag">{{ p }}</span>
+                <span v-if="a.project" class="mini-tag proj">{{ a.project }}</span>
+              </div>
+            </div>
+            <div class="card-actions" @click.stop>
+              <button @click="openPreview(a)">预览</button>
+              <button @click="locate(a)">定位</button>
+              <button @click="copyPath(a)">复制路径</button>
+              <button class="del" @click="remove(a)">删除</button>
+            </div>
+          </div>
+        </div>
+        <div v-else class="empty-state">
+          <div class="empty-art">📦</div>
+          <p>这里还没有资产</p>
+          <button class="btn-primary" @click="doAdd('files')">收录你的第一个文件</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- ===== 拖拽遮罩 ===== -->
+    <div v-show="dragging" class="dropzone">
+      <div class="drop-inner">
+        <div class="drop-ico">⤓</div>
+        <p>松开鼠标，把文件收录进来</p>
+      </div>
+    </div>
+
+    <!-- ===== 预览抽屉 ===== -->
+    <template v-if="current">
+      <div class="scrim" @click="closePreview"></div>
+      <aside class="drawer">
+        <div class="drawer-head">
+          <span class="drawer-title">{{ CAT[current.category].label }}预览</span>
+          <button class="icon-btn" @click="closePreview" aria-label="关闭">✕</button>
+        </div>
+        <div class="drawer-stage">
+          <template v-if="current.lost">
+            <div class="doc-preview lost-preview">
+              <div class="big">⚠️</div>
+              <div>该文件已失效</div>
+              <div class="doc-hint">原文件可能已被移动或删除：<br />{{ current.path }}</div>
+            </div>
+          </template>
+          <img v-else-if="stageType(current) === 'image'" :src="mediaUrl(current)" :alt="current.name" />
+          <video v-else-if="stageType(current) === 'video' && !isPreview" :src="mediaUrl(current)" controls></video>
+          <audio v-else-if="stageType(current) === 'audio' && !isPreview" :src="mediaUrl(current)" controls></audio>
+          <div v-else class="doc-preview">
+            <div class="big">{{ stageType(current) === 'video' ? '🎬' : stageType(current) === 'audio' ? '🎵' : docIcon(current) }}</div>
+            <div>{{ CAT[current.category].label }} 文件</div>
+            <div class="doc-hint">{{ isPreview ? '预览模式下不加载真实文件内容' : '点击下方按钮用程序打开' }}</div>
+          </div>
+        </div>
+        <div class="drawer-info">
+          <div class="info-row"><span class="k">名称</span><span class="v">{{ current.name }}</span></div>
+          <div class="info-row"><span class="k">大小</span><span class="v">{{ sizeText(current) }}</span></div>
+          <div class="info-row" v-if="current.modifiedText"><span class="k">修改</span><span class="v">{{ current.modifiedText }}</span></div>
+          <div class="info-row"><span class="k">位置</span><span class="v path">{{ current.path }}</span></div>
+        </div>
+        <div class="drawer-actions">
+          <button class="btn-primary block" @click="locate(current)">在文件夹中打开</button>
+          <button class="btn-line block" @click="openFile(current)">用默认程序打开</button>
+          <button class="btn-line block" @click="copyPath(current)">复制路径</button>
+        </div>
+        <button class="btn-line block" @click="toggleLostCurrent">
+          {{ current.lost ? '恢复为有效' : '标记为失效' }}
+        </button>
+
+        <div class="drawer-field">
+          <label>标签</label>
+          <input ref="tagInput" :value="(current.tags || []).join(', ')" @change="saveTags" type="text" placeholder="用逗号分隔，如：重要, 待整理" />
+        </div>
+        <div class="drawer-field">
+          <label>用途标签</label>
+          <input ref="purposeInput" :value="(current.purposes || []).join(', ')" @change="savePurposes" type="text" placeholder="如：工作, 学习" />
+        </div>
+        <div class="drawer-field">
+          <label>所属项目</label>
+          <select ref="projectSelect" :value="current.project || ''" @change="onProjectChange">
+            <option value="">未归类</option>
+            <option v-for="p in allProjects" :key="p" :value="p">{{ p }}</option>
+            <option value="__new__">+ 新建项目…</option>
+          </select>
+        </div>
+        <div class="drawer-note">
+          <label>备注</label>
+          <textarea :value="current.note || ''" @change="saveNote" placeholder="给这个资产写点备注…"></textarea>
+        </div>
+        <button class="btn-danger block" @click="remove(current)">删除此资产</button>
+      </aside>
+    </template>
+
+    <!-- ===== 右键菜单（精简五项） ===== -->
+    <div v-if="ctx.open" class="ctx-menu" :style="{ left: ctx.x + 'px', top: ctx.y + 'px' }">
+      <button @click="ctxPreview">预览</button>
+      <button @click="ctxLocate">在文件夹中打开</button>
+      <button @click="ctxTag">添加标签</button>
+      <button @click="ctxJoinProject">加入项目</button>
+      <button @click="ctxToggleLost">{{ ctx.asset && ctx.asset.lost ? '恢复为有效' : '标记失效' }}</button>
+    </div>
+
+    <!-- ===== 提示 ===== -->
+    <div class="toast" :class="{ show: !!toastMsg }">{{ toastMsg }}</div>
+    <div v-if="fatal" class="fatal-bar">{{ fatal }}</div>
+  </div>
+
+  <script src="renderer/vendor/vue.global.prod.js"></script>
+  <script src="renderer/services/mockData.js"></script>
+  <script src="renderer/services/assetService.js"></script>
+  <script src="renderer/app.js"></script>
+</body>
+</html>

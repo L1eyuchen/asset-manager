@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'self' 'unsafe-inline' assetthumb: assetmedia: data:; img-src 'self' assetthumb: assetmedia: data:; media-src 'self' assetmedia: assetthumb: data:;" />
+  <title>资产管家</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- 标题栏 -->
+  <header class="titlebar">
+    <div class="title-left">
+      <div class="logo" aria-hidden="true"></div>
+      <span class="app-name">资产管家</span>
+    </div>
+    <nav class="nav-tabs">
+      <button class="tab active" data-view="workbench">工作台</button>
+      <button class="tab" data-view="library">资产库</button>
+    </nav>
+    <div class="title-actions">
+      <button id="btnAdd" class="btn-primary">+ 收录资产</button>
+    </div>
+  </header>
+
+  <main class="main">
+    <!-- ============ 工作台 ============ -->
+    <section id="view-workbench" class="view">
+      <div class="hero">
+        <div class="hero-greet">
+          <h1 id="greetText">你好</h1>
+          <p id="greetSub">这是你今天的资产概览</p>
+        </div>
+        <div class="hero-total">
+          <div class="hero-num" id="totalCount">0</div>
+          <div class="hero-label">项资产 · 共 <span id="totalSize">0 B</span></div>
+        </div>
+      </div>
+
+      <div class="stat-grid" id="statGrid"></div>
+
+      <div class="wb-cols">
+        <div class="panel quick-panel">
+          <h2 class="panel-title">快速收录</h2>
+          <p class="panel-hint">把文件收进来，系统只记录位置，不复制你的文件。</p>
+          <div class="quick-actions">
+            <button class="quick-btn" data-act="files">
+              <span class="q-ico">📂</span>
+              <span class="q-text"><b>选择文件</b><i>逐个挑选要收录的文件</i></span>
+            </button>
+            <button class="quick-btn" data-act="folder">
+              <span class="q-ico">🗂️</span>
+              <span class="q-text"><b>扫描文件夹</b><i>把整个文件夹批量收录</i></span>
+            </button>
+            <button class="quick-btn ghost" data-act="drag">
+              <span class="q-ico">✥</span>
+              <span class="q-text"><b>拖拽收录</b><i>直接把文件拖进窗口</i></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="panel recent-panel">
+          <div class="panel-head">
+            <h2 class="panel-title">最近收录</h2>
+            <button class="link-btn" data-goto="library">查看全部 →</button>
+          </div>
+          <div class="recent-grid" id="recentGrid"></div>
+        </div>
+      </div>
+
+      <div class="panel dist-panel">
+        <h2 class="panel-title">存储分布</h2>
+        <div class="dist-bar" id="distBar"></div>
+        <div class="dist-legend" id="distLegend"></div>
+      </div>
+    </section>
+
+    <!-- ============ 资产库 ============ -->
+    <section id="view-library" class="view hidden">
+      <div class="lib-toolbar">
+        <div class="search-wrap">
+          <span class="search-ico">⌕</span>
+          <input id="searchInput" type="text" placeholder="搜索名称、标签或路径…" />
+        </div>
+        <div class="chips" id="filterChips"></div>
+        <select id="sortSelect" class="sort-select">
+          <option value="recent">最近添加</option>
+          <option value="name">名称</option>
+          <option value="size">大小</option>
+          <option value="type">类型</option>
+        </select>
+      </div>
+      <div class="lib-count" id="libCount"></div>
+      <div class="card-grid" id="cardGrid"></div>
+      <div class="empty-state hidden" id="emptyState">
+        <div class="empty-art">📦</div>
+        <p>这里还没有资产</p>
+        <button class="btn-primary" data-act="files">收录你的第一个文件</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- 拖拽遮罩 -->
+  <div class="dropzone hidden" id="dropzone">
+    <div class="drop-inner">
+      <div class="drop-ico">⤓</div>
+      <p>松开鼠标，把文件收录进来</p>
+    </div>
+  </div>
+
+  <!-- 预览抽屉 -->
+  <aside class="drawer hidden" id="drawer">
+    <div class="drawer-head">
+      <span class="drawer-title" id="drawerTitle">预览</span>
+      <button id="drawerClose" class="icon-btn" aria-label="关闭">✕</button>
+    </div>
+    <div class="drawer-stage" id="drawerStage"></div>
+    <div class="drawer-info" id="drawerInfo"></div>
+    <div class="drawer-actions">
+      <button class="btn-primary block" id="btnLocate">在文件夹中打开</button>
+      <button class="btn-line block" id="btnOpen">用默认程序打开</button>
+    </div>
+    <div class="drawer-tags">
+      <label>标签</label>
+      <input id="tagInput" type="text" placeholder="用逗号分隔，如：工作, 重要" />
+    </div>
+    <div class="drawer-note">
+      <label>备注</label>
+      <textarea id="noteInput" placeholder="给这个资产写点备注…"></textarea>
+    </div>
+    <button class="btn-danger block" id="btnDelete">删除此资产</button>
+  </aside>
+  <div class="scrim hidden" id="scrim"></div>
+
+  <!-- 收录下拉菜单 -->
+  <div class="menu hidden" id="addMenu">
+    <button data-act="files">选择文件…</button>
+    <button data-act="folder">扫描文件夹…</button>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
