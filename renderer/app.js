@@ -52,6 +52,20 @@ createApp({
       toastMsg: '',
       toastTimer: null,
       fatal: '',
+      theme: 'light',
+      themeOptions: [
+        { key: 'light', label: '浅色' },
+        { key: 'dark', label: '深色' },
+        { key: 'auto', label: '自动' },
+      ],
+      season: 'classic',
+      seasonOptions: [
+        { key: 'classic', label: '经典' },
+        { key: 'spring', label: '春' },
+        { key: 'summer', label: '夏' },
+        { key: 'autumn', label: '秋' },
+        { key: 'winter', label: '冬' },
+      ],
     };
   },
 
@@ -187,6 +201,22 @@ createApp({
       this.toastTimer = setTimeout(() => (this.toastMsg = ''), 2400);
     },
 
+    // ---------- 主题切换 ----------
+    applyTheme(t) { document.documentElement.setAttribute('data-theme', t); },
+    setTheme(t) {
+      this.theme = t;
+      try { localStorage.setItem('asset-theme', t); } catch (e) {}
+      this.applyTheme(t);
+    },
+
+    // ---------- 季节主题色切换 ----------
+    applySeason(s) { document.documentElement.setAttribute('data-season', s); },
+    setSeason(s) {
+      this.season = s;
+      try { localStorage.setItem('asset-season', s); } catch (e) {}
+      this.applySeason(s);
+    },
+
     // ---------- 视图 ----------
     switchView(v) { this.view = v; },
 
@@ -300,11 +330,17 @@ createApp({
     },
     mediaUrl(a) { return svc.mediaUrl(a); },
     docIcon(a) {
-      if (!a) return '📄';
-      if (a.category === 'pdf') return '📕';
-      if (a.category === 'excel') return '📊';
-      if (a.category === 'md') return '📝';
-      return '📄';
+      if (!a) return '<svg class="ico"><use href="#i-doc"/></svg>';
+      if (a.category === 'pdf') return '<svg class="ico"><use href="#i-book"/></svg>';
+      if (a.category === 'excel') return '<svg class="ico"><use href="#i-table"/></svg>';
+      if (a.category === 'md') return '<svg class="ico"><use href="#i-note"/></svg>';
+      return '<svg class="ico"><use href="#i-doc"/></svg>';
+    },
+    stageIcon(a) {
+      const t = this.stageType(a);
+      if (t === 'video') return '<svg class="ico"><use href="#i-film"/></svg>';
+      if (t === 'audio') return '<svg class="ico"><use href="#i-music"/></svg>';
+      return this.docIcon(a);
     },
 
     async locate(a) {
@@ -391,6 +427,16 @@ createApp({
       await this.refresh();
       if (this.lostCount) this.toast(`检测到 ${this.lostCount} 个失效资产，可在卡片上标记或移除`);
     } catch (err) { this.showFatal(err); }
+    let saved = 'light';
+    try { saved = localStorage.getItem('asset-theme') || 'light'; } catch (e) {}
+    if (!['light', 'dark', 'auto'].includes(saved)) saved = 'light';
+    this.theme = saved;
+    this.applyTheme(saved);
+    let savedSeason = 'classic';
+    try { savedSeason = localStorage.getItem('asset-season') || 'classic'; } catch (e) {}
+    if (!['classic', 'spring', 'summer', 'autumn', 'winter'].includes(savedSeason)) savedSeason = 'classic';
+    this.season = savedSeason;
+    this.applySeason(savedSeason);
     window.addEventListener('keydown', (e) => this.onKey(e));
     window.addEventListener('error', (e) => this.showFatal(e.message || e.error));
     window.addEventListener('unhandledrejection', (e) => this.showFatal((e.reason && e.reason.message) || e.reason));
