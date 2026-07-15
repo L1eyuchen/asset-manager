@@ -30,6 +30,8 @@ const FILTERS = [
 const ALL_CATS = ['image', 'video', 'audio', 'doc', 'md', 'ppt', 'excel', 'pdf', 'archive', 'design', 'other'];
 // 用途默认值（手动维度，用户也可自定义）
 const PURPOSE_DEFAULTS = ['工作', '个人', '学习'];
+// 虚拟滚动参数：卡片固定高度，便于按行窗口化渲染
+const VSCROLL = { CARD_H: 212, GAP: 18, OVERSCAN: 3, COL_MIN: 172 };
 
 createApp({
   data() {
@@ -87,6 +89,15 @@ createApp({
       tagSel: [],
       batchProjOpen: false,
       batchTagSuggestOpen: false,
+      // —— 回收站 ——
+      trashItems: [],
+      // —— 搜索：最近搜索 + 更强搜索 ——
+      recentSearches: [],
+      showRecents: false,
+      // —— 虚拟滚动 ——
+      vScrollTop: 0,
+      vViewportH: 700,
+      vColCount: 5,
     };
   },
 
@@ -213,15 +224,17 @@ createApp({
         list = list.filter((a) => (a.tags || []).some((t) => this.tagSel.includes(t)));
       }
       if (this.query) {
-        const q = this.query.toLowerCase();
-        list = list.filter((a) =>
-          a.name.toLowerCase().includes(q) ||
-          (a.tags || []).join(',').toLowerCase().includes(q) ||
-          (a.purposes || []).join(',').toLowerCase().includes(q) ||
-          (a.project || '').toLowerCase().includes(q) ||
-          (a.path || '').toLowerCase().includes(q) ||
-          (a.note || '').toLowerCase().includes(q)
-        );
+        // 更强搜索：按空格拆词，每个词在“名称/标签/用途/项目/路径/备注”任一字段命中，且所有词都必须命中（AND）
+        const tokens = this.qTokens;
+        if (tokens.length) {
+          list = list.filter((a) => {
+            const hay = [
+              a.name, (a.tags || []).join(' '), (a.purposes || []).join(' '),
+              a.project || '', a.path || '', a.note || '',
+            ].join(' ').toLowerCase();
+            return tokens.every((tk) => hay.includes(tk));
+          });
+        }
       }
       const s = this.sort;
       list.sort((a, b) => {
@@ -239,6 +252,31 @@ createApp({
       if (this.purposeSel.length) parts.push('用途·' + this.purposeSel.join('/'));
       if (this.tagSel.length) parts.push('标签·' + this.tagSel.join('/'));
       return parts.join(' · ');
+    },
+
+    // 搜索词（按空白拆词，去空），供 AND 匹配与高亮共用
+    qTokens() {
+      return (this.query || '').trim().toLowerCase().split(/\s+/).map((s) => s.trim()).filter(Boolean);
+    },
+    trashCount() { return (this.trashItems || []).length; },
+
+    // ---------- 虚拟滚动：按固定行高做窗口化 ----------
+    vRowCount() { return Math.ceil(this.libraryList.length / Math.max(1, this.vColCount)); },
+    vTotalHeight() { return Math.max(0, this.vRowCount * (VSCROLL.CARD_H + VSCROLL.GAP)); },
+    vStartRow() {
+      const rowH = VSCROLL.CARD_H + VSCROLL.GAP;
+      return Math.max(0, Math.floor(this.vScrollTop / rowH) - VSCROLL.OVERSCAN);
+    },
+    vEndRow() {
+      const rowH = VSCROLL.CARD_H + VSCROLL.GAP;
+      const n = Math.ceil(this.vViewportH / rowH) + VSCROLL.OVERSCAN * 2;
+      return Math.min(this.vRowCount, this.vStartRow + n);
+    },
+    vOffsetY() { return this.vStartRow * (VSCROLL.CARD_H + VSCROLL.GAP); },
+    vVisible() {
+      const start = this.vStartRow * this.vColCount;
+      const end = this.vEndRow * this.vColCount;
+      return this.libraryList.slice(start, end);
     },
   },
 
@@ -282,7 +320,11 @@ createApp({
     winClose() { if (svc.win) svc.win.close(); },
 
     // ---------- 视图 ----------
-    switchView(v) { this.view = v; },
+    switchView(v) {
+      this.view = v;
+      if (v === 'trash') this.loadTrash();
+      if (v === 'library') this.$nextTick(() => this.measure());
+    },
 
     // ---------- 卡片交互：单击预览 / 双击打开 ----------
     onCardClick(a) { this.selectedId = a.id; this.openPreview(a); },
@@ -304,8 +346,9 @@ createApp({
     togglePurpose(p) {
       const i = this.purposeSel.indexOf(p);
       if (i >= 0) this.purposeSel.splice(i, 1); else this.purposeSel.push(p);
+      this.resetLibScroll();
     },
-    clearPurpose() { this.purposeSel = []; },
+    clearPurpose() { this.purposeSel = []; this.resetLibScroll(); },
     openProject(name) { this.projectSel = name; this.filter = 'all'; this.purposeSel = []; this.view = 'library'; },
     clearProject() { this.projectSel = ''; },
     async deleteProject(name) {
@@ -438,7 +481,8 @@ createApp({
           await svc.remove(a.id);
           if (this.current && this.current.id === a.id) this.closePreview();
           await this.refresh();
-          this.toast('已移除');
+          this.toast('已移入回收站');
+          if (this.view === 'trash') await this.loadTrash();
         },
       });
     },
@@ -543,12 +587,13 @@ createApp({
       const n = this.selectedIds.length;
       this.openConfirm({
         title: '批量移除', danger: true, okText: '批量移除',
-        msg: `确定批量移除选中的 ${n} 项吗？\n不会删除原文件，仅移出资产库。`,
+        msg: `确定批量移除选中的 ${n} 项吗？\n不会删除原文件，将移入回收站（30 天内可恢复）。`,
         onOk: async () => {
           await svc.batchRemove(this.selectedIds.slice());
           this.clearSelection();
           await this.refresh();
-          this.toast(`已移除 ${n} 项`);
+          this.toast(`已移入回收站 ${n} 项`);
+          if (this.view === 'trash') await this.loadTrash();
         },
       });
     },
@@ -690,8 +735,9 @@ createApp({
     toggleTag(t) {
       const i = this.tagSel.indexOf(t);
       if (i >= 0) this.tagSel.splice(i, 1); else this.tagSel.push(t);
+      this.resetLibScroll();
     },
-    clearTagSel() { this.tagSel = []; },
+    clearTagSel() { this.tagSel = []; this.resetLibScroll(); },
     async addSuggestTag(t) {
       if (!this.current || (this.current.tags || []).includes(t)) return;
       const tags = (this.current.tags || []).concat(t);
@@ -708,6 +754,128 @@ createApp({
 
     // ---------- 错误提示 ----------
     showFatal(err) { this.fatal = '出错了：' + ((err && err.message) || String(err)); },
+
+    // ---------- 刷新状态：重新探测原文件存活性 ----------
+    async doRefresh() {
+      try {
+        const r = await svc.refresh();
+        await this.refresh(); // 拉取最新 lost 状态
+        const parts = [];
+        if (r.newLost) parts.push(`${r.newLost} 个新失效`);
+        if (r.recovered) parts.push(`${r.recovered} 个已恢复`);
+        if (r.changed) parts.push(`${r.changed} 个信息有变动`);
+        if (r.purged) parts.push(`回收站清理 ${r.purged} 项`);
+        if (r.lost) parts.push(`当前 ${r.lost} 个失效`);
+        let msg = `已刷新：共 ${r.total} 项`;
+        if (parts.length) msg += '，' + parts.join('，');
+        else msg += '，一切正常';
+        this.toast(msg);
+        if (this.view === 'trash') await this.loadTrash();
+      } catch (e) { this.showFatal(e); }
+    },
+
+    // ---------- 回收站 ----------
+    async loadTrash() {
+      try { this.trashItems = await svc.trashList(); } catch (e) {}
+    },
+    fmtDate(ts) {
+      if (!ts) return '';
+      const d = new Date(ts);
+      const p = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    },
+    async restoreTrash(t) {
+      if (!t) return;
+      const name = t.name;
+      this.openConfirm({
+        title: '恢复资产', danger: false, okText: '恢复',
+        msg: `确定将「${name}」恢复到资产库吗？`,
+        onOk: async () => {
+          await svc.trashRestore(t.id);
+          await this.loadTrash();
+          await this.refresh();
+          this.toast('已恢复到资产库');
+        },
+      });
+    },
+    async purgeTrash(t) {
+      if (!t) return;
+      const name = t.name;
+      this.openConfirm({
+        title: '彻底删除', danger: true, okText: '彻底删除',
+        msg: `确定永久删除「${name}」吗？\n此操作不可恢复（原文件不受影响）。`,
+        onOk: async () => {
+          await svc.trashPurge(t.id);
+          await this.loadTrash();
+          this.toast('已永久删除');
+        },
+      });
+    },
+    async clearTrash() {
+      if (!this.trashItems.length) return;
+      this.openConfirm({
+        title: '清空回收站', danger: true, okText: '清空',
+        msg: `确定永久删除回收站中的全部 ${this.trashItems.length} 项资产吗？\n此操作不可恢复（原文件不受影响）。`,
+        onOk: async () => {
+          await svc.trashClear();
+          await this.loadTrash();
+          this.toast('回收站已清空');
+        },
+      });
+    },
+
+    // ---------- 虚拟滚动 ----------
+    onLibScroll() {
+      const el = this.$refs.libScroll;
+      if (el) this.vScrollTop = el.scrollTop;
+    },
+    measure() {
+      const el = this.$refs.libScroll;
+      if (!el) return;
+      const w = el.clientWidth - 64; // 减去左右内边距（32*2）
+      const h = el.clientHeight || 700;
+      const gap = VSCROLL.GAP;
+      const cols = Math.max(1, Math.floor((w + gap) / (VSCROLL.COL_MIN + gap)));
+      this.vColCount = cols;
+      this.vViewportH = h;
+    },
+    resetLibScroll() {
+      const el = this.$refs.libScroll;
+      if (el) el.scrollTop = 0;
+      this.vScrollTop = 0;
+    },
+
+    // ---------- 更强搜索：高亮 + 最近搜索 ----------
+    hl(text) {
+      const t = (text == null ? '' : String(text));
+      const esc = t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const tokens = this.qTokens;
+      if (!tokens.length) return esc;
+      const pat = tokens.map((tk) => tk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+      if (!pat) return esc;
+      try {
+        return esc.replace(new RegExp('(' + pat + ')', 'gi'), '<mark>$1</mark>');
+      } catch (e) { return esc; }
+    },
+    onSearchFocus() { if (!this.query) this.showRecents = true; },
+    onSearchBlur() { setTimeout(() => { this.showRecents = false; }, 150); },
+    pickRecent(r) { this.query = r; this.showRecents = false; this.resetLibScroll(); },
+    commitSearch() {
+      const q = (this.query || '').trim();
+      if (!q) return;
+      const arr = this.recentSearches.filter((x) => x !== q);
+      arr.unshift(q);
+      this.recentSearches = arr.slice(0, 8);
+      try { localStorage.setItem('asset-recent-searches', JSON.stringify(this.recentSearches)); } catch (e) {}
+      this.showRecents = false;
+    },
+  },
+
+  watch: {
+    query() { this.resetLibScroll(); },
+    filter() { this.resetLibScroll(); },
+    sort() { this.resetLibScroll(); },
+    projectSel() { this.resetLibScroll(); },
   },
 
   async mounted() {
@@ -716,6 +884,9 @@ createApp({
       await this.refreshProjects();
       if (this.lostCount) this.toast(`检测到 ${this.lostCount} 个失效资产，可在卡片上标记或移除`);
     } catch (err) { this.showFatal(err); }
+    // 载入最近搜索 & 回收站计数（供导航角标显示）
+    try { this.recentSearches = JSON.parse(localStorage.getItem('asset-recent-searches') || '[]') || []; } catch (e) {}
+    try { await this.loadTrash(); } catch (e) {}
     let saved = 'light';
     try { saved = localStorage.getItem('asset-theme') || 'light'; } catch (e) {}
     if (!['light', 'dark', 'auto'].includes(saved)) saved = 'light';
@@ -737,6 +908,7 @@ createApp({
     window.addEventListener('keydown', (e) => this.onKey(e));
     window.addEventListener('error', (e) => this.showFatal(e.message || e.error));
     window.addEventListener('unhandledrejection', (e) => this.showFatal((e.reason && e.reason.message) || e.reason));
+    window.addEventListener('resize', () => { if (this.view === 'library') this.measure(); });
     document.addEventListener('click', (e) => {
       if (!e.target.closest('.add-wrap')) this.addMenuOpen = false;
       if (!e.target.closest('.lib-wrap')) this.libMenuOpen = false;

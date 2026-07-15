@@ -12,6 +12,13 @@ contextBridge.exposeInMainWorld('api', {
   update: (id, patch) => ipcRenderer.invoke('assets:update', id, patch),
   setLost: (id, val) => ipcRenderer.invoke('assets:setLost', id, val),
   deleteProject: (name) => ipcRenderer.invoke('assets:deleteProject', name),
+  // 回收站
+  trashList: () => ipcRenderer.invoke('trash:list'),
+  trashRestore: (id) => ipcRenderer.invoke('trash:restore', id),
+  trashPurge: (id) => ipcRenderer.invoke('trash:purge', id),
+  trashClear: () => ipcRenderer.invoke('trash:clear'),
+  // 刷新状态（重新检测失效 / 更新元数据）
+  refresh: () => ipcRenderer.invoke('assets:refresh'),
   // 项目元信息（含用途标签）
   listProjects: () => ipcRenderer.invoke('project:list'),
   createProject: (name, purposes) => ipcRenderer.invoke('project:create', name, purposes),

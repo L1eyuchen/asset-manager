@@ -46,6 +46,11 @@
     async update(id, patch) { return await window.api.update(id, patch); },
     async setLost(id, val) { return await window.api.setLost(id, val); },
     async deleteProject(name) { return await window.api.deleteProject(name); },
+    async trashList() { return await window.api.trashList(); },
+    async trashRestore(id) { return await window.api.trashRestore(id); },
+    async trashPurge(id) { return await window.api.trashPurge(id); },
+    async trashClear() { return await window.api.trashClear(); },
+    async refresh() { return await window.api.refresh(); },
     async listProjects() { return await window.api.listProjects(); },
     async createProject(name, purposes) { return await window.api.createProject(name, purposes); },
     async updateProject(name, patch) { return await window.api.updateProject(name, patch); },
@@ -79,6 +84,7 @@
   // ============================================================
   const LS_KEY = 'am_preview_assets';
   const LS_PROJ = 'am_preview_projects';
+  const LS_TRASH = 'am_preview_trash';
   const mockBackend = {
     isMock: true,
     _load() {
@@ -100,6 +106,11 @@
       return {};
     },
     _saveProj(o) { try { localStorage.setItem(LS_PROJ, JSON.stringify(o)); } catch (e) {} },
+    _loadTrash() {
+      try { const raw = localStorage.getItem(LS_TRASH); if (raw) return JSON.parse(raw) || []; } catch (e) {}
+      return [];
+    },
+    _saveTrash(arr) { try { localStorage.setItem(LS_TRASH, JSON.stringify(arr)); } catch (e) {} },
 
     async list() {
       return this._load().map((a) => ({ ...a, lost: !!a.userLost }));
@@ -130,8 +141,13 @@
       return this.addAssets(items);
     },
     async remove(id) {
-      const arr = this._load().filter((a) => a.id !== id);
-      this._save(arr);
+      const arr = this._load();
+      const a = arr.find((x) => x.id === id);
+      if (!a) return false;
+      this._save(arr.filter((x) => x.id !== id));
+      const t = this._loadTrash();
+      t.push({ ...a, removedAt: Date.now() });
+      this._saveTrash(t);
       return true;
     },
     async update(id, patch) {
@@ -229,9 +245,63 @@
     },
     async batchRemove(ids) {
       const set = new Set(ids || []);
-      const arr = this._load().filter((a) => !set.has(a.id));
+      const arr = this._load();
+      const moved = arr.filter((a) => set.has(a.id));
+      if (!moved.length) return 0;
+      this._save(arr.filter((a) => !set.has(a.id)));
+      const t = this._loadTrash();
+      moved.forEach((a) => t.push({ ...a, removedAt: Date.now() }));
+      this._saveTrash(t);
+      return moved.length;
+    },
+    // ---------- 回收站（与真实后端保持一致的契约） ----------
+    async trashList() {
+      // 顺带做一次 TTL 自动清理，保证回收站不会无限膨胀
+      const before = this._loadTrash();
+      const ttl = 30 * 24 * 3600 * 1000;
+      const now = Date.now();
+      const alive = before.filter((x) => now - (x.removedAt || now) < ttl);
+      if (alive.length !== before.length) this._saveTrash(alive);
+      return alive.slice().sort((a, b) => (b.removedAt || 0) - (a.removedAt || 0)).map((x) => ({
+        ...x, expiresAt: (x.removedAt || now) + ttl,
+      }));
+    },
+    async trashRestore(id) {
+      const t = this._loadTrash();
+      const i = t.findIndex((x) => x.id === id);
+      if (i < 0) return false;
+      const item = t[i];
+      delete item.removedAt; delete item.expiresAt;
+      const arr = this._load();
+      arr.unshift(item);
       this._save(arr);
-      return set.size;
+      this._saveTrash(t.filter((x) => x.id !== id));
+      return true;
+    },
+    async trashPurge(id) {
+      const t = this._loadTrash();
+      const after = t.filter((x) => x.id !== id);
+      if (after.length === t.length) return false;
+      this._saveTrash(after);
+      return true;
+    },
+    async trashClear() {
+      this._saveTrash([]);
+      return true;
+    },
+    // ---------- 刷新状态：重新探测原文件存活性 + 清理回收站 ----------
+    async refresh() {
+      const arr = this._load();
+      const lost = arr.filter((a) => a.userLost).length;
+      // 预览模式没有真实文件系统，仅清理过期回收站并返回统计
+      const ttl = 30 * 24 * 3600 * 1000;
+      const now = Date.now();
+      const t = this._loadTrash();
+      const before = t.length;
+      const alive = t.filter((x) => now - (x.removedAt || now) < ttl);
+      const purged = before - alive.length;
+      if (purged) this._saveTrash(alive);
+      return { total: arr.length, changed: 0, newLost: 0, recovered: 0, purged, lost };
     },
     async findDuplicates() {
       const arr = this._load();

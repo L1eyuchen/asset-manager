@@ -7,7 +7,10 @@ let USER_DATA = '';
 let DB_PATH = '';
 
 let mainWindow = null;
-let db = { assets: [], projects: {} };
+let db = { assets: [], projects: {}, trash: [] };
+
+// 回收站保留期（天）：超过此时间的回收站项目在刷新时自动清理
+const TRASH_TTL_DAYS = 30;
 
 // 缩略图方案：渲染进程直接读取原文件 / 视频取首帧，无需 sharp/ffmpeg，
 // 不依赖原生编译（MSVC），也不向 C 盘写入任何缩略图缓存。
@@ -18,6 +21,7 @@ function loadDB() {
     const d = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
     if (!d.assets) d.assets = [];
     if (!d.projects || typeof d.projects !== 'object') d.projects = {};
+    if (!Array.isArray(d.trash)) d.trash = [];
     return d;
   } catch (e) {
     return { assets: [], projects: {} };
@@ -74,6 +78,16 @@ function humanSize(bytes) {
   const u = ['B', 'KB', 'MB', 'GB', 'TB'];
   const i = Math.floor(Math.log(bytes) / Math.log(1024));
   return (bytes / Math.pow(1024, i)).toFixed(i ? 1 : 0) + ' ' + u[i];
+}
+// 清理超过保留期的回收站项目；返回清理数量（内部已按需 saveDB）
+function cleanupTrash() {
+  const now = Date.now();
+  const ttl = TRASH_TTL_DAYS * 24 * 3600 * 1000;
+  const before = db.trash.length;
+  db.trash = db.trash.filter((x) => (now - (x.removedAt || now)) < ttl);
+  const purged = before - db.trash.length;
+  if (purged) saveDB();
+  return purged;
 }
 
 // ---------- 网络路径(UNC)守卫：禁止收录网络/远程路径 ----------
@@ -232,13 +246,13 @@ function registerIpc() {
     return addPaths(collector);
   });
   ipcMain.handle('assets:remove', (e, id) => {
-    const before = db.assets.length;
-    db.assets = db.assets.filter((a) => a.id !== id);
-    if (db.assets.length !== before) {
-      saveDB();
-      return true;
-    }
-    return false;
+    const i = db.assets.findIndex((x) => x.id === id);
+    if (i < 0) return false;
+    const a = db.assets[i];
+    db.assets.splice(i, 1);
+    db.trash.push({ ...a, removedAt: Date.now() });
+    saveDB();
+    return true;
   });
   ipcMain.handle('assets:setLost', (e, id, val) => {
     const a = db.assets.find((x) => x.id === id);
@@ -333,14 +347,70 @@ function registerIpc() {
     if (n) saveDB();
     return n;
   });
-  // 批量移除
+  // 批量移除（移入回收站，可恢复）
   ipcMain.handle('assets:batchRemove', (e, ids) => {
-    const before = db.assets.length;
     const set = new Set(ids || []);
+    const moved = db.assets.filter((a) => set.has(a.id));
+    if (!moved.length) return 0;
     db.assets = db.assets.filter((a) => !set.has(a.id));
-    const removed = before - db.assets.length;
-    if (removed) saveDB();
-    return removed;
+    moved.forEach((a) => db.trash.push({ ...a, removedAt: Date.now() }));
+    saveDB();
+    return moved.length;
+  });
+
+  // ---------- 回收站 ----------
+  ipcMain.handle('trash:list', () =>
+    db.trash.slice().sort((a, b) => b.removedAt - a.removedAt)
+  );
+  ipcMain.handle('trash:restore', (e, id) => {
+    const i = db.trash.findIndex((x) => x.id === id);
+    if (i < 0) return false;
+    const item = db.trash[i];
+    delete item.removedAt;
+    db.trash.splice(i, 1);
+    if (!db.assets.find((x) => x.id === id)) db.assets.push(item);
+    saveDB();
+    return true;
+  });
+  ipcMain.handle('trash:purge', (e, id) => {
+    const before = db.trash.length;
+    db.trash = db.trash.filter((x) => x.id !== id);
+    if (db.trash.length !== before) { saveDB(); return true; }
+    return false;
+  });
+  ipcMain.handle('trash:clear', () => {
+    const n = db.trash.length;
+    if (n) { db.trash = []; saveDB(); }
+    return n;
+  });
+
+  // ---------- 刷新状态：重新检测文件可用性 + 更新元数据 + 清理超期回收站 ----------
+  ipcMain.handle('assets:refresh', () => {
+    const before = new Map();
+    db.assets.forEach((a) => before.set(a.id, !a.userLost && fs.existsSync(a.path)));
+    let changed = 0, newLost = 0, recovered = 0;
+    db.assets.forEach((a) => {
+      let exists = false;
+      try { exists = fs.existsSync(a.path); } catch (e) {}
+      if (exists) {
+        try {
+          const st = fs.statSync(a.path);
+          const sizeText = humanSize(st.size);
+          const modifiedText = new Date(st.mtimeMs).toLocaleString('zh-CN');
+          if (sizeText !== a.sizeText || modifiedText !== a.modifiedText) {
+            a.size = st.size; a.sizeText = sizeText; a.modified = st.mtimeMs; a.modifiedText = modifiedText; changed++;
+          }
+        } catch (e) {}
+      }
+      const valid = !a.userLost && exists;
+      const wasValid = before.get(a.id);
+      if (wasValid && !valid) newLost++;
+      else if (!wasValid && valid) recovered++;
+    });
+    const purged = cleanupTrash();
+    if (changed || purged || newLost || recovered) saveDB();
+    const lost = db.assets.filter((a) => !a.userLost && !fs.existsSync(a.path)).length;
+    return { total: db.assets.length, changed, newLost, recovered, purged, lost };
   });
   // 重复检测
   ipcMain.handle('assets:findDuplicates', () => findDuplicates());
@@ -352,7 +422,7 @@ function registerIpc() {
       filters: [{ name: 'JSON 备份', extensions: ['json'] }],
     });
     if (r.canceled || !r.filePath) return null;
-    const payload = { app: '资产管家', version: 1, exportedAt: new Date().toISOString(), assets: db.assets, projects: db.projects };
+    const payload = { app: '资产管家', version: 1, exportedAt: new Date().toISOString(), assets: db.assets, projects: db.projects, trash: db.trash };
     fs.writeFileSync(r.filePath, JSON.stringify(payload, null, 2));
     return r.filePath;
   });
@@ -368,6 +438,7 @@ function registerIpc() {
     if (!raw || !Array.isArray(raw.assets)) throw new Error('文件格式不正确：缺少 assets 数组');
     db.assets = raw.assets;
     db.projects = (raw.projects && typeof raw.projects === 'object') ? raw.projects : {};
+    db.trash = (raw.trash && Array.isArray(raw.trash)) ? raw.trash : [];
     ensureProjects();
     saveDB();
     return db.assets.length;
@@ -407,6 +478,8 @@ app.whenReady().then(() => {
   DB_PATH = path.join(USER_DATA, 'library.json');
   db = loadDB();
   ensureProjects();
+  // 启动时清理超过保留期的回收站项目
+  cleanupTrash();
   registerProtocols();
   registerIpc();
   createWindow();

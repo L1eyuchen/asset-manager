@@ -37,6 +37,8 @@
       <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><line x1="12" y1="11" x2="12" y2="15"/><line x1="10" y1="13" x2="14" y2="13"/></symbol>
       <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12 11 3h7v7l-8 9Z"/><circle cx="14" cy="7" r="1.3" style="fill:currentColor;stroke:none"/></symbol>
       <symbol id="i-edit" viewBox="0 0 24 24"><path d="M14 5l5 5"/><path d="M4 20l1-4L16 5a2 2 0 0 1 3 3L8 19l-4 1Z"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-1.5 5.5"/><path d="M20 5v6h-6"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/></symbol>
     </defs>
   </svg>
   <div id="app"
@@ -52,6 +54,10 @@
       <nav class="nav-tabs">
         <button class="tab" :class="{ active: view === 'workbench' }" @click="switchView('workbench')">工作台</button>
         <button class="tab" :class="{ active: view === 'library' }" @click="switchView('library')">资产库</button>
+        <button class="tab" :class="{ active: view === 'trash' }" @click="switchView('trash')">
+          回收站
+          <i v-if="trashCount" class="tab-badge">{{ trashCount }}</i>
+        </button>
       </nav>
       <div class="theme-switch" role="group" aria-label="主题切换">
         <button class="theme-opt" :class="{ active: theme === 'light' }" title="浅色" aria-label="浅色" @click="setTheme('light')"><svg class="ico"><use href="#i-sun"/></svg></button>
@@ -195,104 +201,157 @@
       </section>
 
       <!-- ============ 资产库（文件种类 × 用途 二维筛选） ============ -->
-      <section v-show="view === 'library'" class="view">
-        <div class="lib-toolbar">
-          <div class="search-wrap">
-            <span class="search-ico"><svg class="ico"><use href="#i-search"/></svg></span>
-            <input v-model="query" type="text" placeholder="搜索名称、标签、用途、项目或路径…" />
+      <section v-show="view === 'library'" class="view lib-view">
+        <div class="lib-inner">
+          <div class="lib-toolbar">
+            <div class="search-wrap">
+              <span class="search-ico"><svg class="ico"><use href="#i-search"/></svg></span>
+              <input v-model="query" type="text" placeholder="搜索名称、标签、用途、项目或路径（多个词空格分隔，需全部命中）…"
+                     @focus="onSearchFocus" @blur="onSearchBlur" @keyup.enter="commitSearch" />
+              <div v-if="showRecents && recentSearches.length" class="search-recents">
+                <div class="sr-head">最近搜索</div>
+                <button v-for="r in recentSearches" :key="r" class="sr-item" @mousedown.prevent="pickRecent(r)">
+                  <svg class="ico"><use href="#i-search"/></svg><span>{{ r }}</span>
+                </button>
+              </div>
+            </div>
+            <div class="sort-wrap">
+              <span class="sort-label">排序</span>
+              <div class="sort-group" role="group" aria-label="排序方式">
+                <button type="button" class="sort-btn" :class="{ active: sort === 'recent' }" @click="sort = 'recent'">最近添加</button>
+                <button type="button" class="sort-btn" :class="{ active: sort === 'name' }" @click="sort = 'name'">名称</button>
+                <button type="button" class="sort-btn" :class="{ active: sort === 'size' }" @click="sort = 'size'">大小</button>
+                <button type="button" class="sort-btn" :class="{ active: sort === 'type' }" @click="sort = 'type'">类型</button>
+              </div>
+            </div>
+            <button class="lib-tool-btn" :class="{ active: dupOpen }" @click="runDup" title="检测重复资产">
+              <svg class="ico"><use href="#i-dup"/></svg> 查重
+            </button>
+            <button class="lib-tool-btn" @click="doRefresh" title="重新探测原文件是否存在、大小是否变化">
+              <svg class="ico"><use href="#i-refresh"/></svg> 刷新状态
+            </button>
           </div>
-          <div class="sort-wrap">
-            <span class="sort-label">排序</span>
-            <div class="sort-group" role="group" aria-label="排序方式">
-              <button type="button" class="sort-btn" :class="{ active: sort === 'recent' }" @click="sort = 'recent'">最近添加</button>
-              <button type="button" class="sort-btn" :class="{ active: sort === 'name' }" @click="sort = 'name'">名称</button>
-              <button type="button" class="sort-btn" :class="{ active: sort === 'size' }" @click="sort = 'size'">大小</button>
-              <button type="button" class="sort-btn" :class="{ active: sort === 'type' }" @click="sort = 'type'">类型</button>
+
+          <div class="lib-filters">
+            <div class="chips">
+              <button v-for="f in FILTERS" :key="f.key" class="chip" :class="{ active: filter === f.key }" @click="filter = f.key">{{ f.label }}</button>
+            </div>
+            <div class="chips purpose-chips">
+              <span class="chip-label">用途</span>
+              <button v-for="p in purposeChips" :key="p" class="chip" :class="{ active: purposeSel.includes(p) }" @click="togglePurpose(p)">{{ p }}</button>
+              <button v-if="purposeSel.length" class="chip clear" @click="clearPurpose">清除用途</button>
+            </div>
+            <div class="chips tag-chips" v-if="allAssetTags.length">
+              <span class="chip-label">标签</span>
+              <button v-for="t in allAssetTags" :key="t.tag" class="chip" :class="{ active: tagSel.includes(t.tag) }" @click="toggleTag(t.tag)">{{ t.tag }}<i class="cnt">{{ t.count }}</i></button>
+              <button v-if="tagSel.length" class="chip clear" @click="clearTagSel">清除标签</button>
             </div>
           </div>
-          <button class="lib-tool-btn" :class="{ active: dupOpen }" @click="runDup" title="检测重复资产">
-            <svg class="ico"><use href="#i-dup"/></svg> 查重
+
+          <div class="lib-count">
+            {{ libCountText }}
+            <button v-if="projectSel" class="pill-clear" @click="clearProject">项目：{{ projectSel }} ✕</button>
+          </div>
+          <div class="lib-hint">单击预览 · 双击打开原文件 · 空格快速预览 · 右键更多操作 · 勾选后可批量操作</div>
+
+          <div v-if="dupOpen" class="dup-panel">
+            <div class="dup-head">
+              <span>重复检测（{{ dupGroups.length }} 组）</span>
+              <button class="link-btn" @click="dupOpen = false">收起</button>
+            </div>
+            <div v-if="!dupGroups.length" class="dup-empty">没有发现重复资产 🎉</div>
+            <div v-for="g in dupGroups" :key="g.items[0].id" class="dup-group">
+              <div class="dup-reason">{{ g.reason === 'same-path' ? '相同路径（同一文件被收录多次）' : '文件名与大小相同（可能是同一份的副本）' }} · 共 {{ g.items.length }} 个</div>
+              <div class="dup-items">
+                <div v-for="a in g.items" :key="a.id" class="dup-item">
+                  <span class="dup-name">{{ a.name }}</span>
+                  <span class="dup-path" :title="a.path">{{ a.path }}</span>
+                  <button @click="remove(a)">移除</button>
+                </div>
+              </div>
+              <div class="dup-keep">
+                <button @click="keepFirst(g)">保留首个，移除其余</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="lib-scroll" ref="libScroll" @scroll="onLibScroll">
+          <div v-if="libraryList.length" class="vscroll-sizer" :style="{ height: vTotalHeight + 'px' }">
+            <div class="vscroll-window" :style="{ transform: 'translateY(' + vOffsetY + 'px)' }">
+              <div class="card-grid vgrid" :style="{ gridTemplateColumns: 'repeat(' + vColCount + ', 1fr)' }">
+                <div v-for="a in vVisible" :key="a.id"
+                     class="card" :class="{ selected: isSelected(a.id), lost: a.lost }"
+                     @click="onCardClick(a)" @dblclick="onCardDblClick(a)" @contextmenu.prevent="openCtx(a, $event)">
+                  <button class="sel-check" :class="{ on: isSelected(a.id) }" @click.stop="toggleSelect(a)"
+                          :aria-label="isSelected(a.id) ? '取消选择' : '选择'" :title="isSelected(a.id) ? '取消选择' : '选择'">
+                    <svg class="ico"><use :href="isSelected(a.id) ? '#i-check' : '#i-circle'"/></svg>
+                  </button>
+                  <div class="card-thumb">
+                    <img v-if="a.category === 'image' && hasThumb(a)" :src="thumbUrl(a)" @error="onThumbErr(a)" :alt="a.name" />
+                    <video v-else-if="a.category === 'video' && !isPreview" class="card-media" :src="mediaUrl(a)" preload="metadata" muted playsinline></video>
+                    <div v-else class="type-tile" :style="{ background: CAT[a.category].hex }">{{ CAT[a.category].tile }}</div>
+                    <span class="card-cat" :style="{ background: CAT[a.category].hex }">{{ CAT[a.category].label }}</span>
+                    <span v-if="a.lost" class="lost-badge">已失效</span>
+                  </div>
+                  <div class="card-body">
+                    <div class="card-name" :title="a.name" v-html="hl(a.name)"></div>
+                    <div class="card-path" :title="a.path" v-html="hl(a.path)"></div>
+                    <div v-if="(a.purposes && a.purposes.length) || a.project" class="card-tags">
+                      <span v-for="p in (a.purposes || [])" :key="p" class="mini-tag" v-html="hl(p)"></span>
+                      <span v-if="a.project" class="mini-tag proj" v-html="hl(a.project)"></span>
+                    </div>
+                  </div>
+                  <div class="card-actions" @click.stop>
+                    <button @click="openPreview(a)">预览</button>
+                    <button @click="locate(a)">定位</button>
+                    <button @click="copyPath(a)">复制路径</button>
+                    <button class="del" @click="remove(a)">删除</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div v-else class="empty-state">
+            <div class="empty-art"><svg class="ico"><use href="#i-box"/></svg></div>
+            <p>这里还没有资产</p>
+            <button class="btn-primary" @click="doAdd('files')">收录你的第一个文件</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 回收站 ============ -->
+      <section v-show="view === 'trash'" class="view trash-view">
+        <div class="trash-head">
+          <div>
+            <h2 class="panel-title">回收站</h2>
+            <p class="trash-sub">已移除的资产会暂存在这里，保留 30 天后自动清理（原文件不会被删除）。</p>
+          </div>
+          <button v-if="trashItems.length" class="lib-tool-btn danger" @click="clearTrash">
+            <svg class="ico"><use href="#i-trash"/></svg> 清空回收站
           </button>
         </div>
 
-        <div class="lib-filters">
-          <div class="chips">
-            <button v-for="f in FILTERS" :key="f.key" class="chip" :class="{ active: filter === f.key }" @click="filter = f.key">{{ f.label }}</button>
-          </div>
-          <div class="chips purpose-chips">
-            <span class="chip-label">用途</span>
-            <button v-for="p in purposeChips" :key="p" class="chip" :class="{ active: purposeSel.includes(p) }" @click="togglePurpose(p)">{{ p }}</button>
-            <button v-if="purposeSel.length" class="chip clear" @click="clearPurpose">清除用途</button>
-          </div>
-          <div class="chips tag-chips" v-if="allAssetTags.length">
-            <span class="chip-label">标签</span>
-            <button v-for="t in allAssetTags" :key="t.tag" class="chip" :class="{ active: tagSel.includes(t.tag) }" @click="toggleTag(t.tag)">{{ t.tag }}<i class="cnt">{{ t.count }}</i></button>
-            <button v-if="tagSel.length" class="chip clear" @click="clearTagSel">清除标签</button>
-          </div>
-        </div>
-
-        <div class="lib-count">
-          {{ libCountText }}
-          <button v-if="projectSel" class="pill-clear" @click="clearProject">项目：{{ projectSel }} ✕</button>
-        </div>
-        <div class="lib-hint">单击预览 · 双击打开原文件 · 空格快速预览 · 右键更多操作</div>
-
-        <div v-if="dupOpen" class="dup-panel">
-          <div class="dup-head">
-            <span>重复检测（{{ dupGroups.length }} 组）</span>
-            <button class="link-btn" @click="dupOpen = false">收起</button>
-          </div>
-          <div v-if="!dupGroups.length" class="dup-empty">没有发现重复资产 🎉</div>
-          <div v-for="g in dupGroups" :key="g.items[0].id" class="dup-group">
-            <div class="dup-reason">{{ g.reason === 'same-path' ? '相同路径（同一文件被收录多次）' : '文件名与大小相同（可能是同一份的副本）' }} · 共 {{ g.items.length }} 个</div>
-            <div class="dup-items">
-              <div v-for="a in g.items" :key="a.id" class="dup-item">
-                <span class="dup-name">{{ a.name }}</span>
-                <span class="dup-path" :title="a.path">{{ a.path }}</span>
-                <button @click="remove(a)">移除</button>
-              </div>
+        <div v-if="trashItems.length" class="trash-list">
+          <div v-for="t in trashItems" :key="t.id" class="trash-row">
+            <div class="trash-thumb">
+              <div class="type-tile" :style="{ background: CAT[t.category].hex }">{{ CAT[t.category].tile }}</div>
             </div>
-            <div class="dup-keep">
-              <button @click="keepFirst(g)">保留首个，移除其余</button>
+            <div class="trash-main">
+              <div class="trash-name" :title="t.name">{{ t.name }}</div>
+              <div class="trash-meta" :title="t.path">{{ t.path }}</div>
+              <div class="trash-meta">移除于 {{ fmtDate(t.removedAt) }} · 保留至 {{ fmtDate(t.expiresAt) }}</div>
             </div>
-          </div>
-        </div>
-
-        <div v-if="libraryList.length" class="card-grid">
-          <div v-for="a in libraryList" :key="a.id"
-               class="card" :class="{ selected: isSelected(a.id), lost: a.lost }"
-               @click="onCardClick(a)" @dblclick="onCardDblClick(a)" @contextmenu.prevent="openCtx(a, $event)">
-            <button class="sel-check" :class="{ on: isSelected(a.id) }" @click.stop="toggleSelect(a)"
-                    :aria-label="isSelected(a.id) ? '取消选择' : '选择'" :title="isSelected(a.id) ? '取消选择' : '选择'">
-              <svg class="ico"><use :href="isSelected(a.id) ? '#i-check' : '#i-circle'"/></svg>
-            </button>
-            <div class="card-thumb">
-              <img v-if="a.category === 'image' && hasThumb(a)" :src="thumbUrl(a)" @error="onThumbErr(a)" :alt="a.name" />
-              <video v-else-if="a.category === 'video' && !isPreview" class="card-media" :src="mediaUrl(a)" preload="metadata" muted playsinline></video>
-              <div v-else class="type-tile" :style="{ background: CAT[a.category].hex }">{{ CAT[a.category].tile }}</div>
-              <span class="card-cat" :style="{ background: CAT[a.category].hex }">{{ CAT[a.category].label }}</span>
-              <span v-if="a.lost" class="lost-badge">已失效</span>
-            </div>
-            <div class="card-body">
-              <div class="card-name" :title="a.name">{{ a.name }}</div>
-              <div class="card-path" :title="a.path">{{ a.path }}</div>
-              <div v-if="(a.purposes && a.purposes.length) || a.project" class="card-tags">
-                <span v-for="p in (a.purposes || [])" :key="p" class="mini-tag">{{ p }}</span>
-                <span v-if="a.project" class="mini-tag proj">{{ a.project }}</span>
-              </div>
-            </div>
-            <div class="card-actions" @click.stop>
-              <button @click="openPreview(a)">预览</button>
-              <button @click="locate(a)">定位</button>
-              <button @click="copyPath(a)">复制路径</button>
-              <button class="del" @click="remove(a)">删除</button>
+            <div class="trash-btns">
+              <button class="batch-btn primary" @click="restoreTrash(t)">恢复</button>
+              <button class="batch-btn danger" @click="purgeTrash(t)">彻底删除</button>
             </div>
           </div>
         </div>
         <div v-else class="empty-state">
-          <div class="empty-art"><svg class="ico"><use href="#i-box"/></svg></div>
-          <p>这里还没有资产</p>
-          <button class="btn-primary" @click="doAdd('files')">收录你的第一个文件</button>
+          <div class="empty-art"><svg class="ico"><use href="#i-trash"/></svg></div>
+          <p>回收站是空的</p>
+          <button class="btn-primary" @click="switchView('library')">去资产库看看</button>
         </div>
       </section>
     </main>
