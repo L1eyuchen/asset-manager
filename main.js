@@ -206,6 +206,7 @@ function createWindow() {
     autoHideMenuBar: true,
     backgroundColor: '#F6F5F2',
     title: '资产管家',
+    icon: path.join(__dirname, 'assets', 'logo', 'icon.ico'), // 任务栏 / 窗口图标（暗夜金 logo）
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -238,6 +239,8 @@ function registerIpc() {
   ipcMain.handle('assets:list', () =>
     db.assets.map((a) => ({ ...a, lost: !fs.existsSync(a.path) || !!a.userLost }))
   );
+  // 应用信息（关于页用）：版本号取自 package.json，名称取自 productName / name
+  ipcMain.handle('app:info', () => ({ version: app.getVersion(), name: app.getName() }));
   ipcMain.handle('assets:add', async (e, paths) => addPaths(paths || []));
   ipcMain.handle('assets:scan', async (e, dir) => {
     if (!dir) return { added: [], skipped: 0 };

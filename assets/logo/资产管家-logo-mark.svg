@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="资产管家标记">
+  <g fill="none" stroke="#FBBF24" stroke-width="38" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M164 146 L164 366"/>
+    <path d="M164 146 L306 146"/>
+    <path d="M164 252 L280 252"/>
+  </g>
+  <circle cx="326" cy="252" r="44" fill="none" stroke="#FBBF24" stroke-width="32"/>
+</svg>

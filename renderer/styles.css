@@ -138,11 +138,10 @@ input, textarea, select { font-family: inherit; font-size: 14px; }
 .title-left { display: flex; align-items: center; gap: 11px; }
 .logo {
   width: 26px; height: 26px; border-radius: 9px;
-  background: var(--accent);
-  position: relative; overflow: hidden;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 1px 2px rgba(17,24,39,.12);
+  position: relative; overflow: hidden; display: flex;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 1px 2px rgba(17,24,39,.18);
 }
-.logo::after { content: ""; }
+.logo svg { width: 100%; height: 100%; display: block; }
 .app-name { font-weight: 700; font-size: 15px; letter-spacing: .3px; }
 
 .nav-tabs {
@@ -457,6 +456,7 @@ input, textarea, select { font-family: inherit; font-size: 14px; }
 }
 .menu button { text-align: left; padding: 11px 14px; border-radius: 9px; font-size: 13px; color: var(--ink); transition: background .15s var(--ease), color .15s var(--ease); }
 .menu button:hover { background: var(--accent-soft); color: var(--accent); }
+.menu-sep { height: 1px; background: var(--line-strong); margin: 5px 8px; }
 
 .toast {
   position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%) translateY(20px);
@@ -932,6 +932,14 @@ input, textarea, select { font-family: inherit; font-size: 14px; }
 /* 确认弹窗：危险操作的左侧强调线 */
 .modal.danger { border-left: 3px solid #E5484D; }
 .pp-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ===== 关于弹窗 ===== */
+.about-modal { width: min(380px, 92vw); text-align: center; padding: 30px 28px 26px; }
+.about-logo { display: flex; justify-content: center; margin-bottom: 16px; }
+.about-logo svg { width: 84px; height: 84px; border-radius: 20px; box-shadow: 0 8px 24px rgba(17,24,39,.2); }
+.about-name { font-size: 20px; font-weight: 800; letter-spacing: -.3px; }
+.about-ver { margin-top: 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.about-desc { margin: 16px auto 22px; font-size: 13px; line-height: 1.7; color: var(--muted); max-width: 300px; }
 
 /* ===== 资产库：虚拟滚动 + 更强搜索高亮 ===== */
 .view.lib-view { max-width: none; margin: 0; padding: 0; height: 100%; display: flex; flex-direction: column; }

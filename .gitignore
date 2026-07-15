@@ -18,3 +18,7 @@ Thumbs.db
 
 # 设计概念图（AI 出图参考，非源码）
 design-examples/
+assets/logo/concepts/
+
+# 图标生成依赖缓存（Pillow 安装目录，可由 gen_icon.py 重新生成）
+assets/logo/pylibs/

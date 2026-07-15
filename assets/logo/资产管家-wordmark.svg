@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 160" width="580" height="160" role="img" aria-label="资产管家">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="96" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#242424"/>
+      <stop offset="1" stop-color="#0E0E0E"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(0,32)">
+    <rect width="96" height="96" rx="22" fill="url(#bg2)"/>
+    <g fill="none" stroke="#FBBF24" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M30 22 L30 78"/>
+      <path d="M30 22 L58 22"/>
+      <path d="M30 48 L52 48"/>
+    </g>
+    <circle cx="66" cy="48" r="14" fill="none" stroke="#FBBF24" stroke-width="9"/>
+  </g>
+  <text x="120" y="74" font-family="'PingFang SC','Microsoft YaHei',sans-serif" font-size="48" font-weight="700" fill="#1A1A1A">资产管家</text>
+  <text x="122" y="112" font-family="'PingFang SC','Microsoft YaHei',sans-serif" font-size="20" letter-spacing="3" fill="#FBBF24">ASSET MANAGER</text>
+</svg>

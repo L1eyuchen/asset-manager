@@ -64,6 +64,7 @@
     async locate(p) { return await window.api.locate(p); },
     async open(p) { return await window.api.open(p); },
     async copyPath(p) { return await window.api.copyPath(p); },
+    async appInfo() { return await window.api.appInfo(); },
     thumbUrl(a) {
       // 图片：渲染层直接读取原文件（assetfile 协议），无需缩略图缓存
       if (a.category === 'image') return `assetfile://${encodeURIComponent(a.path)}`;
@@ -366,6 +367,7 @@
     async locate() { return true; },
     async open() { return true; },
     async copyPath(p) { try { await navigator.clipboard.writeText(p || ''); return true; } catch (e) { return false; } },
+    async appInfo() { return { version: '1.0.0（预览）', name: '资产管家' }; },
     thumbUrl(a) { return a.thumb || null; },
     mediaUrl(a) { return a.thumb || null; },
     // 浏览器预览：窗口控制无实际操作

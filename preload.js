@@ -35,6 +35,8 @@ contextBridge.exposeInMainWorld('api', {
   locate: (p) => ipcRenderer.invoke('file:locate', p),
   open: (p) => ipcRenderer.invoke('file:open', p),
   copyPath: (p) => ipcRenderer.invoke('copy-path', p),
+  // 应用信息（关于页）
+  appInfo: () => ipcRenderer.invoke('app:info'),
   // 自定义窗口控制（无边框窗口）
   win: {
     minimize: () => ipcRenderer.send('win:minimize'),

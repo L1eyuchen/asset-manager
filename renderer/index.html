@@ -49,7 +49,23 @@
     <!-- ===== 标题栏 ===== -->
     <header class="titlebar">
       <div class="title-left" @dblclick="winToggleMax()">
-        <div class="logo" aria-hidden="true"></div>
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="资产管家">
+            <defs>
+              <linearGradient id="logoGrad" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#242424"/>
+                <stop offset="1" stop-color="#0E0E0E"/>
+              </linearGradient>
+            </defs>
+            <rect width="512" height="512" rx="112" fill="url(#logoGrad)"/>
+            <g fill="none" stroke="#FBBF24" stroke-width="38" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M164 146 L164 366"/>
+              <path d="M164 146 L306 146"/>
+              <path d="M164 252 L280 252"/>
+            </g>
+            <circle cx="326" cy="252" r="44" fill="none" stroke="#FBBF24" stroke-width="32"/>
+          </svg>
+        </div>
         <span class="app-name">资产管家</span>
         <span v-if="isPreview" class="preview-badge">预览模式</span>
       </div>
@@ -86,6 +102,8 @@
         <div v-show="libMenuOpen" class="menu">
           <button @click="exportLib(); libMenuOpen = false">导出库…</button>
           <button @click="importLib(); libMenuOpen = false">导入库…</button>
+          <div class="menu-sep"></div>
+          <button @click="openAbout(); libMenuOpen = false">关于资产管家</button>
         </div>
       </div>
       <div class="win-ctl" role="group" aria-label="窗口控制">
@@ -569,6 +587,33 @@
           <button class="modal-btn" @click="closeProjModal">取消</button>
           <button class="modal-btn primary" @click="saveProject">{{ projModalMode === 'create' ? '创建' : '保存' }}</button>
         </div>
+      </div>
+    </div>
+
+    <!-- ===== 关于弹窗 ===== -->
+    <div v-if="aboutOpen" class="modal-scrim" @click.self="closeAbout">
+      <div class="modal about-modal">
+        <div class="about-logo">
+          <svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="资产管家">
+            <defs>
+              <linearGradient id="aboutGrad" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#242424"/>
+                <stop offset="1" stop-color="#0E0E0E"/>
+              </linearGradient>
+            </defs>
+            <rect width="512" height="512" rx="112" fill="url(#aboutGrad)"/>
+            <g fill="none" stroke="#FBBF24" stroke-width="38" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M164 146 L164 366"/>
+              <path d="M164 146 L306 146"/>
+              <path d="M164 252 L280 252"/>
+            </g>
+            <circle cx="326" cy="252" r="44" fill="none" stroke="#FBBF24" stroke-width="32"/>
+          </svg>
+        </div>
+        <div class="about-name">{{ appName }}</div>
+        <div class="about-ver">版本 {{ appVersion }}</div>
+        <p class="about-desc">本地资产管家 · 只记录文件位置，不复制你的文件。<br />以 F（find）为标识，帮你快速定位每一份资产。</p>
+        <button class="modal-btn primary block" @click="closeAbout">知道了</button>
       </div>
     </div>
 

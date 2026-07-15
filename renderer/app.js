@@ -40,6 +40,9 @@ createApp({
     return {
       CAT, FILTERS,
       isPreview: svc.isPreview,
+      aboutOpen: false,
+      appName: '资产管家',
+      appVersion: '1.0.0',
       assets: [],
       view: 'workbench',
       // 统计面板：维度（类型/用途/项目）与图表类型（饼图/柱状图）
@@ -741,6 +744,8 @@ createApp({
       this.confirmOpen = true;
     },
     closeConfirm() { this.confirmOpen = false; this._confirmCb = null; },
+    openAbout() { this.aboutOpen = true; },
+    closeAbout() { this.aboutOpen = false; },
     async confirmOk() {
       const cb = this._confirmCb;
       this.confirmOpen = false; this._confirmCb = null;
@@ -1018,5 +1023,11 @@ createApp({
       if (!e.target.closest('.batch-proj-wrap')) this.batchProjOpen = false;
       if (!e.target.closest('.tag-suggest-wrap')) this.batchTagSuggestOpen = false;
     });
+    // 应用信息（关于页）：从后端取版本号 / 名称，取不到则沿用默认值
+    try {
+      const info = await svc.appInfo();
+      if (info && info.name) this.appName = info.name;
+      if (info && info.version) this.appVersion = info.version;
+    } catch (e) {}
   },
 }).mount('#app');
