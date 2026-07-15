@@ -39,6 +39,8 @@
       <symbol id="i-edit" viewBox="0 0 24 24"><path d="M14 5l5 5"/><path d="M4 20l1-4L16 5a2 2 0 0 1 3 3L8 19l-4 1Z"/></symbol>
       <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-1.5 5.5"/><path d="M20 5v6h-6"/></symbol>
       <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/></symbol>
+      <symbol id="i-pie" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 12V3a9 9 0 0 1 9 9z" style="fill:currentColor;stroke:none"/></symbol>
+      <symbol id="i-bar" viewBox="0 0 24 24"><path d="M5 20v-9M12 20V5M19 20v-6"/></symbol>
     </defs>
   </svg>
   <div id="app"
@@ -104,6 +106,16 @@
           <div class="hero-total">
             <div class="hero-num">{{ totalCount }}</div>
             <div class="hero-label">项资产 · 共 {{ totalSizeText }}</div>
+          </div>
+        </div>
+
+        <!-- 概览卡片 -->
+        <div class="stat-grid">
+          <div v-for="c in statCards" :key="c.name" class="stat-card">
+            <div class="stat-dot" :style="{ background: c.color }"></div>
+            <div class="stat-num">{{ c.num }}</div>
+            <div class="stat-name">{{ c.name }}</div>
+            <div class="stat-bar"><i :style="{ width: c.pct + '%', background: c.color }"></i></div>
           </div>
         </div>
 
@@ -188,14 +200,62 @@
           </div>
         </div>
 
-        <div class="panel dist-panel">
-          <h2 class="panel-title">存储分布</h2>
-          <div class="dist-bar">
-            <span v-for="d in dist" :key="d.key" :style="{ width: d.pct + '%', background: d.hex }" :title="d.label + ' ' + d.count"></span>
+        <div class="panel stat-detail-panel">
+          <div class="panel-head">
+            <h2 class="panel-title">资产统计</h2>
+            <button class="lib-tool-btn" @click="exportCsv" title="把全部资产导出为 CSV 报表（Excel 可直接打开）">
+              <svg class="ico"><use href="#i-download"/></svg> 导出CSV报表
+            </button>
           </div>
-          <div class="dist-legend">
-            <span v-if="!dist.length">暂无数据</span>
-            <span v-for="d in dist" :key="d.key"><i :style="{ background: d.hex }"></i>{{ d.label }} {{ d.count }}</span>
+
+          <div class="stat-ctrls">
+            <div class="seg">
+              <button :class="{ active: statDim === 'cat' }" @click="statDim = 'cat'">按类型</button>
+              <button :class="{ active: statDim === 'purpose' }" @click="statDim = 'purpose'">按用途</button>
+              <button :class="{ active: statDim === 'project' }" @click="statDim = 'project'">按项目</button>
+            </div>
+            <div class="seg">
+              <button :class="{ active: statChart === 'pie' }" @click="statChart = 'pie'">
+                <svg class="ico"><use href="#i-pie"/></svg> 饼图
+              </button>
+              <button :class="{ active: statChart === 'bar' }" @click="statChart = 'bar'">
+                <svg class="ico"><use href="#i-bar"/></svg> 柱状图
+              </button>
+            </div>
+          </div>
+
+          <!-- 图表区：饼图 / 柱状图 切换 -->
+          <div class="stat-chart">
+            <svg v-show="statChart === 'pie'" viewBox="0 0 120 120" class="donut" aria-label="占比饼图">
+              <circle class="donut-track" cx="60" cy="60" r="42" />
+              <circle v-for="s in pieSegments" :key="s.label" cx="60" cy="60" r="42" fill="none"
+                      :stroke="s.color" stroke-width="18"
+                      :stroke-dasharray="s.dash + ' ' + (pieC - s.dash)"
+                      :stroke-dashoffset="'-' + s.offset"
+                      transform="rotate(-90 60 60)" />
+              <text x="60" y="57" text-anchor="middle" class="donut-num">{{ statTotal }}</text>
+              <text x="60" y="73" text-anchor="middle" class="donut-lbl">项</text>
+            </svg>
+
+            <div v-show="statChart === 'bar'" class="bar-chart">
+              <div v-for="d in activeStatData" :key="d.label" class="bar-col" :title="d.label + '：' + d.count + ' 项 · ' + d.pct + '%'">
+                <div class="bar-val">{{ d.count }}</div>
+                <div class="bar-track"><div class="bar-fill" :style="{ height: d.h + '%', background: d.color }"></div></div>
+                <div class="bar-label">{{ d.label }}</div>
+              </div>
+              <div v-if="!activeStatData.length" class="stat-empty">暂无数据</div>
+            </div>
+          </div>
+
+          <!-- 专门的文字统计 -->
+          <div class="stat-text">
+            <div v-for="d in activeStatData" :key="d.label" class="st-row" :title="d.label">
+              <i class="st-dot" :style="{ background: d.color }"></i>
+              <span class="st-name">{{ d.label }}</span>
+              <span class="st-count">{{ d.count }} 项</span>
+              <span class="st-pct">{{ d.pct }}%</span>
+            </div>
+            <div v-if="!activeStatData.length" class="stat-empty">暂无数据</div>
           </div>
         </div>
       </section>

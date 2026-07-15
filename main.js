@@ -426,6 +426,18 @@ function registerIpc() {
     fs.writeFileSync(r.filePath, JSON.stringify(payload, null, 2));
     return r.filePath;
   });
+  // 报表导出：把前端拼好的 CSV（已含 UTF-8 BOM）写到用户指定位置
+  ipcMain.handle('report:exportCsv', async (e, content) => {
+    if (typeof content !== 'string') return null;
+    const r = await dialog.showSaveDialog(mainWindow, {
+      title: '导出资产报表',
+      defaultPath: '资产报表_' + new Date().toISOString().slice(0, 10) + '.csv',
+      filters: [{ name: 'CSV 报表', extensions: ['csv'] }],
+    });
+    if (r.canceled || !r.filePath) return null;
+    fs.writeFileSync(r.filePath, content, 'utf8');
+    return r.filePath;
+  });
   // 库导入：读取备份 JSON 并整体替换当前库
   ipcMain.handle('lib:import', async () => {
     const r = await dialog.showOpenDialog(mainWindow, {

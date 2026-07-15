@@ -60,6 +60,7 @@
     async findDuplicates() { return await window.api.findDuplicates(); },
     async exportLib() { return await window.api.exportLib(); },
     async importLib() { return await window.api.importLib(); },
+    async exportCsv(content) { return await window.api.exportCsv(content); },
     async locate(p) { return await window.api.locate(p); },
     async open(p) { return await window.api.open(p); },
     async copyPath(p) { return await window.api.copyPath(p); },
@@ -330,6 +331,16 @@
       a.href = url; a.download = '资产库备份.json'; a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       return '资产库备份.json';
+    },
+    // 报表导出：content 已由前端拼好（含 UTF-8 BOM），这里触发浏览器下载
+    async exportCsv(content) {
+      const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const name = '资产报表_' + new Date().toISOString().slice(0, 10) + '.csv';
+      const a = document.createElement('a');
+      a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return name;
     },
     importLib() {
       return new Promise((resolve) => {

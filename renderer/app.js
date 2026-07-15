@@ -32,6 +32,8 @@ const ALL_CATS = ['image', 'video', 'audio', 'doc', 'md', 'ppt', 'excel', 'pdf',
 const PURPOSE_DEFAULTS = ['工作', '个人', '学习'];
 // 虚拟滚动参数：卡片固定高度，便于按行窗口化渲染
 const VSCROLL = { CARD_H: 212, GAP: 18, OVERSCAN: 3, COL_MIN: 172 };
+// 统计图表调色板（用途 / 项目维度多色区分；类型维度用 CAT 自带色）
+const PALETTE = ['#2F5D50', '#1F9E8A', '#3A9E5F', '#C98A2B', '#D9654A', '#C0504D', '#4A6FA5', '#7A5CC0', '#8A63D2', '#B0852F', '#D2691E', '#8A8A93'];
 
 createApp({
   data() {
@@ -40,6 +42,9 @@ createApp({
       isPreview: svc.isPreview,
       assets: [],
       view: 'workbench',
+      // 统计面板：维度（类型/用途/项目）与图表类型（饼图/柱状图）
+      statDim: 'cat',
+      statChart: 'pie',
       filter: 'all',            // 文件种类筛选（自动维度）
       purposeSel: [],           // 用途筛选（手动维度），多选
       projectSel: '',           // 项目筛选（手动维度），单选
@@ -132,6 +137,73 @@ createApp({
       return ALL_CATS.filter((c) => dc[c] > 0).map((c) => ({
         key: c, label: CAT[c].label, hex: CAT[c].hex, count: dc[c], pct: (dc[c] / total) * 100,
       }));
+    },
+
+    // 统计面板用：已打标签 / 已归类项目的资产数
+    taggedCount() { return this.assets.filter((a) => (a.tags || []).length > 0).length; },
+    projectedCount() { return this.assets.filter((a) => (a.project && a.project.trim())).length; },
+
+    // 概览卡片（5 张）：总资产 / 总大小 / 失效 / 已打标签 / 已归类项目
+    statCards() {
+      const t = this.totalCount || 0;
+      const pct = (n) => (t ? Math.round((n / t) * 100) : 0);
+      return [
+        { name: '总资产', num: t, pct: 100, color: 'var(--accent)' },
+        { name: '总大小', num: this.totalSizeText, pct: 100, color: '#3A9E5F' },
+        { name: '失效资产', num: this.lostCount, pct: pct(this.lostCount), color: '#E5484D' },
+        { name: '已打标签', num: this.taggedCount, pct: pct(this.taggedCount), color: '#4A6FA5' },
+        { name: '已归类项目', num: this.projectedCount, pct: pct(this.projectedCount), color: '#7A5CC0' },
+      ];
+    },
+    // 按用途统计（默认项 ∪ 数据中实际出现的项）
+    purposeStats() {
+      const set = new Set(PURPOSE_DEFAULTS);
+      this.assets.forEach((a) => (a.purposes || []).forEach((p) => set.add(p)));
+      const list = [...set].map((p) => ({
+        label: p, count: this.assets.filter((a) => (a.purposes || []).includes(p)).length,
+      })).filter((x) => x.count > 0);
+      const max = Math.max(1, ...list.map((x) => x.count));
+      return list.map((x) => ({ ...x, pct: Math.round((x.count / max) * 100) }))
+        .sort((a, b) => b.count - a.count);
+    },
+    // 按项目统计（复用 projects 聚合结果）
+    projectStats() {
+      const list = (this.projects || []).map((p) => ({ name: p.name, count: p.count }));
+      const max = Math.max(1, ...list.map((x) => x.count));
+      return list.map((x) => ({ ...x, pct: Math.round((x.count / max) * 100) }));
+    },
+    // 按类型统计（复用 dist，已含 label/hex/count/pct）
+    catStats() { return this.dist; },
+
+    // 当前选中维度的统计序列（统一结构：label/count/pct/h/color）
+    activeStatData() {
+      let raw;
+      if (this.statDim === 'cat') raw = this.catStats.map((d) => ({ label: d.label, count: d.count, hex: d.hex }));
+      else if (this.statDim === 'purpose') raw = this.purposeStats.map((p) => ({ label: p.label, count: p.count }));
+      else raw = this.projectStats.map((p) => ({ label: p.name, count: p.count }));
+      const total = raw.reduce((s, x) => s + x.count, 0) || 1;
+      const max = Math.max(1, ...raw.map((x) => x.count));
+      return raw.map((x, i) => ({
+        label: x.label, count: x.count,
+        pct: Math.round((x.count / total) * 100),
+        h: Math.round((x.count / max) * 100),
+        color: (this.statDim === 'cat' && x.hex) ? x.hex : PALETTE[i % PALETTE.length],
+      }));
+    },
+    statTotal() { return this.activeStatData.reduce((s, x) => s + x.count, 0); },
+    // 饼图（环形）分段：dash=弧长，offset=累计偏移；pieC 为周长常量
+    pieC() { return 2 * Math.PI * 42; },
+    pieSegments() {
+      const data = this.activeStatData;
+      const total = this.statTotal || 1;
+      const C = this.pieC;
+      let acc = 0;
+      return data.map((d) => {
+        const len = (d.count / total) * C;
+        const seg = { ...d, dash: len, offset: acc };
+        acc += len;
+        return seg;
+      });
     },
 
     // 项目维度（工作台聚合）：按 project 分组，未归类的单列
@@ -772,6 +844,36 @@ createApp({
         this.toast(msg);
         if (this.view === 'trash') await this.loadTrash();
       } catch (e) { this.showFatal(e); }
+    },
+
+    // ---------- 报表导出（CSV） ----------
+    async exportCsv() {
+      if (!this.assets.length) { this.toast('还没有资产，无法导出'); return; }
+      const cols = ['名称', '类型', '用途', '项目', '标签', '路径', '大小(字节)', '大小', '修改时间', '备注', '状态'];
+      const rows = this.assets.map((a) => [
+        a.name,
+        (CAT[a.category] || CAT.other).label,
+        (a.purposes || []).join('/'),
+        a.project || '',
+        (a.tags || []).join('/'),
+        a.path || '',
+        a.size || 0,
+        svc.humanSize(a.size || 0),
+        a.modifiedText || '',
+        a.note || '',
+        a.lost ? '已失效' : '正常',
+      ]);
+      // CSV 单元格转义：含逗号/引号/换行时用双引号包裹，内部引号翻倍
+      const esc = (v) => {
+        const s = (v == null) ? '' : String(v);
+        return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+      };
+      // 前置 UTF-8 BOM，保证 Excel 正确识别中文
+      const content = '﻿' + [cols, ...rows].map((r) => r.map(esc).join(',')).join('\r\n');
+      try {
+        const name = await svc.exportCsv(content);
+        this.toast(name ? '已导出 CSV 报表' : '已取消导出');
+      } catch (e) { this.toast('导出失败：' + ((e && e.message) || e)); }
     },
 
     // ---------- 回收站 ----------

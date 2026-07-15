@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('api', {
   findDuplicates: () => ipcRenderer.invoke('assets:findDuplicates'),
   exportLib: () => ipcRenderer.invoke('lib:export'),
   importLib: () => ipcRenderer.invoke('lib:import'),
+  exportCsv: (content) => ipcRenderer.invoke('report:exportCsv', content),
   // 文件操作
   locate: (p) => ipcRenderer.invoke('file:locate', p),
   open: (p) => ipcRenderer.invoke('file:open', p),
