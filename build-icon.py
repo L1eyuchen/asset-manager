@@ -11,12 +11,12 @@ import struct
 from PIL import Image
 
 ROOT = r"D:\实战项目合集\实战项目四-资产管理系统"
-SRC_PNG = os.path.join(ROOT, "assets", "logo", "concepts", "violet-v2",
-                       "An_elegant_modern_app_icon__ro_2026-07-16T09-56-53.png")
+SRC_PNG = os.path.join(ROOT, "assets", "logo", "concepts", "v3", "teal",
+                       "A_clean_modern_app_icon_for_an_2026-07-16T10-20-07.png")
 OUT_ICO = os.path.join(ROOT, "assets", "logo", "icon.ico")
 OUT_PNG_512 = os.path.join(ROOT, "assets", "logo", "资产管家-logo-512.png")
 TMP_DIR = os.path.join(ROOT, ".workbuddy", "icon-build")
-SIZES = [16, 32, 48, 64, 128, 256]
+SIZES = [16, 24, 32, 48, 64, 128, 256]
 
 
 def build_png_ico(png_buffers, out_path):
