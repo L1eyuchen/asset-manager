@@ -405,11 +405,28 @@ createApp({
     onCardClick(a) { this.selectedId = a.id; this.openPreview(a); },
     onCardDblClick(a) { this.openFile(a); },
 
-    // ---------- 键盘：空格快速预览（仿 QuickLook） ----------
+    // ---------- 键盘：空格快速预览 / Esc 关闭抽屉 / Alt+A 全选 ----------
     onKey(e) {
       const t = e.target;
       const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
-      if (e.code === 'Escape') { this.closePreview(); this.closeCtx(); return; }
+      if (e.code === 'Escape') {
+        // 优先关闭最上层弹层，最后关闭预览抽屉与右键菜单
+        if (this.confirmOpen) { this.closeConfirm(); return; }
+        if (this.projModalOpen) { this.closeProjModal(); return; }
+        if (this.aboutOpen) { this.closeAbout(); return; }
+        this.closePreview();
+        this.closeCtx();
+        return;
+      }
+      // Alt+A：在资产库一键全选当前筛选结果（再按一次取消全选）
+      if (e.altKey && e.code === 'KeyA') {
+        if (this.view === 'library' && !typing) {
+          e.preventDefault();
+          if (this.libraryList.length && this.selectedIds.length === this.libraryList.length) this.clearSelection();
+          else this.selectAllFiltered();
+        }
+        return;
+      }
       if (e.code === 'Space' && !typing) {
         e.preventDefault();
         if (this.current) this.closePreview();
@@ -705,6 +722,26 @@ createApp({
           this.dupGroups = this.dupGroups.filter((x) => x !== g);
           await this.refresh();
           this.toast(`已移除 ${rest.length} 个重复项`);
+        },
+      });
+    },
+    // 一键保留所有重复组的首个，移除其余全部重复项（原文件不删）
+    async keepFirstAll() {
+      if (!this.dupGroups.length) return;
+      const restIds = [];
+      let groupCount = 0;
+      this.dupGroups.forEach((g) => {
+        if (g.items.length > 1) { groupCount++; restIds.push(...g.items.slice(1).map((x) => x.id)); }
+      });
+      if (!restIds.length) { this.toast('当前每组都只有 1 个，无需清理'); return; }
+      this.openConfirm({
+        title: '一键清理重复', danger: true, okText: '保留首个并移除',
+        msg: `将保留 ${groupCount} 组的首个文件，移除其余共 ${restIds.length} 个重复项？\n不会删除原文件。`,
+        onOk: async () => {
+          await svc.batchRemove(restIds);
+          this.dupGroups = [];
+          await this.refresh();
+          this.toast(`已移除 ${restIds.length} 个重复项`);
         },
       });
     },

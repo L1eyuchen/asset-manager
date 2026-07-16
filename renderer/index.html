@@ -169,7 +169,8 @@
               </div>
               <div class="proj-recent">
                 <template v-for="a in p.recent" :key="a.id">
-                  <img v-if="hasThumb(a)" :src="thumbUrl(a)" @error="onThumbErr(a)" class="proj-thumb" :alt="a.name" />
+                  <img v-if="hasThumb(a) && (a.category !== 'video' || isPreview)" :src="thumbUrl(a)" @error="onThumbErr(a)" class="proj-thumb" :alt="a.name" />
+                  <video v-else-if="a.category === 'video' && !isPreview" class="proj-thumb proj-media" :src="mediaUrl(a)" preload="metadata" muted playsinline></video>
                   <div v-else class="proj-thumb" :style="{ background: CAT[a.category].hex }">{{ CAT[a.category].tile }}</div>
                 </template>
               </div>
@@ -210,7 +211,8 @@
             <div class="recent-grid">
               <p v-if="!recent.length" class="recent-empty">还没有资产，先去收录几个吧。</p>
               <div v-for="a in recent" :key="a.id" class="recent-item" @click="openPreview(a)">
-                <img v-if="hasThumb(a)" :src="thumbUrl(a)" @error="onThumbErr(a)" class="recent-img" :alt="a.name" />
+                <img v-if="hasThumb(a) && (a.category !== 'video' || isPreview)" :src="thumbUrl(a)" @error="onThumbErr(a)" class="recent-img" :alt="a.name" />
+                <video v-else-if="a.category === 'video' && !isPreview" class="recent-img proj-media" :src="mediaUrl(a)" preload="metadata" muted playsinline></video>
                 <div v-else class="recent-thumb" :style="{ background: CAT[a.category].hex }">{{ CAT[a.category].tile }}</div>
                 <div class="recent-name">{{ a.name }}</div>
               </div>
@@ -330,13 +332,16 @@
             {{ libCountText }}
             <button v-if="projectSel" class="pill-clear" @click="clearProject">项目：{{ projectSel }} ✕</button>
           </div>
-          <div class="lib-hint">单击预览 · 双击打开原文件 · 空格快速预览 · 右键更多操作 · 勾选后可批量操作</div>
+          <div class="lib-hint">单击预览 · 双击打开原文件 · 空格快速预览 · 右键更多操作 · 勾选后可批量操作 · <b>Alt+A</b> 全选</div>
 
-          <div v-if="dupOpen" class="dup-panel">
-            <div class="dup-head">
-              <span>重复检测（{{ dupGroups.length }} 组）</span>
-              <button class="link-btn" @click="dupOpen = false">收起</button>
-            </div>
+            <div v-if="dupOpen" class="dup-panel">
+              <div class="dup-head">
+                <span>重复检测（{{ dupGroups.length }} 组）</span>
+                <div class="dup-head-actions">
+                  <button v-if="dupGroups.length" class="link-btn primary" title="保留每组首个文件，移除其余所有重复项（原文件不删）" @click="keepFirstAll">一键保留首个</button>
+                  <button class="link-btn" @click="dupOpen = false">收起</button>
+                </div>
+              </div>
             <div v-if="!dupGroups.length" class="dup-empty">没有发现重复资产 🎉</div>
             <div v-for="g in dupGroups" :key="g.items[0].id" class="dup-group">
               <div class="dup-reason">{{ g.reason === 'same-path' ? '相同路径（同一文件被收录多次）' : '文件名与大小相同（可能是同一份的副本）' }} · 共 {{ g.items.length }} 个</div>
@@ -437,7 +442,7 @@
     <!-- ===== 批量操作栏（勾选资产后出现） ===== -->
     <div v-if="selectedIds.length" class="batch-bar">
       <div class="batch-info">已选 <b>{{ selectedIds.length }}</b> 项</div>
-      <button class="batch-btn" @click="selectAllFiltered">全选当前</button>
+      <button class="batch-btn" title="全选当前筛选结果（快捷键 Alt+A）" @click="selectAllFiltered">全选当前</button>
       <button class="batch-btn" @click="clearSelection">取消选择</button>
       <div class="batch-div"></div>
       <div class="batch-tag">

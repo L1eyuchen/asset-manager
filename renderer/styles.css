@@ -475,6 +475,8 @@ input, textarea, select { font-family: inherit; font-size: 14px; }
 }
 .link-btn:hover { background: var(--accent); color: #fff; box-shadow: 0 3px 10px var(--accent-glow); transform: translateY(-1px); }
 .link-btn:active { transform: translateY(0); }
+.link-btn.primary { color: #fff; background: var(--accent); }
+.link-btn.primary:hover { background: var(--accent-strong, #1F8FB8); color: #fff; }
 
 /* ===== Vue 版新增 ===== */
 .preview-badge {
@@ -514,7 +516,8 @@ input, textarea, select { font-family: inherit; font-size: 14px; }
   background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
   padding: 16px 18px; margin-bottom: 16px; box-shadow: var(--sh-1);
 }
-.dup-head { display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 14px; }
+.dup-head { display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 14px; gap: 12px; }
+.dup-head-actions { display: flex; align-items: center; gap: 8px; }
 .dup-empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
 .dup-group { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
 .dup-reason { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
@@ -640,6 +643,8 @@ input, textarea, select { font-family: inherit; font-size: 14px; }
   color: #fff; font-size: 11px; font-weight: 700;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 2px 6px rgba(17,24,39,.08);
 }
+/* 工作台视频首帧预览：与资产库一致，填满色块 */
+.proj-thumb.proj-media, .recent-img.proj-media { display: block; background: #000; padding: 0; border: 0; }
 .proj-meta { margin-top: 10px; font-size: 12px; }
 .proj-sub { color: var(--faint); }
 .proj-lost { color: #B42318; font-weight: 600; }
